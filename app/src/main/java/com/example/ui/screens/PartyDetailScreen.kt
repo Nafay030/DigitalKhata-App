@@ -1,0 +1,426 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.data.BusinessEntity
+import com.example.data.PartyEntity
+import com.example.data.PartyTransactionEntity
+import com.example.data.PartyTxType
+import com.example.data.PartyType
+import com.example.ui.components.AmountNoteDialog
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DualBottomActionButtons
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.KhataGradientHeader
+import com.example.ui.components.OverlapSummaryCard
+import com.example.ui.components.SearchFilterPdfRow
+import com.example.ui.theme.BrandOrange
+import com.example.ui.theme.DividerLight
+import com.example.ui.theme.KhataGreen
+import com.example.ui.theme.KhataGreenSoft
+import com.example.ui.theme.KhataRed
+import com.example.ui.theme.KhataRedSoft
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextSecondary
+import com.example.util.Formatters
+import com.example.util.ShareAndPdfHelper
+import kotlinx.coroutines.flow.Flow
+
+@Composable
+fun PartyDetailScreen(
+    party: PartyEntity?,
+    activeBusiness: BusinessEntity?,
+    transactionsFlow: Flow<List<PartyTransactionEntity>>,
+    onBack: () -> Unit,
+    onAddTransaction: (amount: Double, type: String, note: String) -> Unit,
+    onUpdateTransaction: (PartyTransactionEntity) -> Unit,
+    onDeleteTransaction: (Long) -> Unit,
+    onUpdateParty: (PartyEntity) -> Unit,
+    onDeleteParty: (Long) -> Unit
+) {
+    BackHandler { onBack() }
+    val context = LocalContext.current
+
+    if (party == null) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            KhataGradientHeader(title = "Party Ledger", onBack = onBack)
+            EmptyStateView(Icons.Filled.ReceiptLong, "Party not found", "This party may have been moved to the Recycle Bin.")
+        }
+        return
+    }
+
+    val isBank = party.type == PartyType.BANK
+    val txs by transactionsFlow.collectAsState(initial = emptyList())
+
+    var searchQuery by remember { mutableStateOf("") }
+    var activeTxDialogType by remember { mutableStateOf<String?>(null) }
+    var editingTx by remember { mutableStateOf<PartyTransactionEntity?>(null) }
+    var showEditPartyDialog by remember { mutableStateOf(false) }
+    var showDeletePartyConfirm by remember { mutableStateOf(false) }
+
+    // Compute running balance chronologically
+    val rowsWithRunning = remember(txs, isBank) {
+        var running = 0.0
+        txs.map { tx ->
+            running += if (isBank) {
+                if (tx.type == PartyTxType.GOT) tx.amount else -tx.amount
+            } else {
+                if (tx.type == PartyTxType.GAVE) tx.amount else -tx.amount
+            }
+            tx to running
+        }.reversed()
+    }
+
+    val filteredRows = remember(rowsWithRunning, searchQuery) {
+        if (searchQuery.isBlank()) rowsWithRunning
+        else rowsWithRunning.filter { (tx, _) ->
+            tx.note.lowercase().contains(searchQuery.trim().lowercase()) ||
+                tx.amount.toString().contains(searchQuery.trim())
+        }
+    }
+
+    val totalGave = txs.filter { it.type == PartyTxType.GAVE }.sumOf { it.amount }
+    val totalGot = txs.filter { it.type == PartyTxType.GOT }.sumOf { it.amount }
+    val net = if (isBank) totalGot - totalGave else totalGave - totalGot
+
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        KhataGradientHeader(
+            title = if (isBank && party.accountNumber.isNotBlank()) "${party.name} (${party.accountNumber})" else party.name,
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = {
+                    val statement = buildString {
+                        append("${activeBusiness?.name ?: "Digital Khata"} - Ledger Statement\n")
+                        append("Party: ${party.name}\n")
+                        append("Total ${if (isBank) "Out" else "Gave"}: ${Formatters.formatRs(totalGave)}\n")
+                        append("Total ${if (isBank) "In" else "Got"}: ${Formatters.formatRs(totalGot)}\n")
+                        val label = when {
+                            isBank -> "Current Balance"
+                            net > 0 -> "You'll Get"
+                            net < 0 -> "You'll Give"
+                            else -> "Settled"
+                        }
+                        append("$label: ${Formatters.formatRs(kotlin.math.abs(net))}")
+                    }
+                    ShareAndPdfHelper.shareText(context, "Share Statement", statement)
+                }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share statement", tint = Color.White)
+                }
+                IconButton(onClick = { showEditPartyDialog = true }) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Edit party", tint = Color.White)
+                }
+                IconButton(onClick = { showDeletePartyConfirm = true }) {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete party", tint = Color.White)
+                }
+            }
+        )
+
+        OverlapSummaryCard(modifier = Modifier.offset(y = (-28).dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            isBank -> if (net >= 0) "Bank Balance" else "Overdrawn"
+                            net > 0 -> "You'll Get"
+                            net < 0 -> "You'll Give"
+                            else -> "Settled"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = Formatters.formatRs(kotlin.math.abs(net)),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                isBank -> if (net >= 0) KhataGreen else KhataRed
+                                net > 0 -> KhataRed
+                                net < 0 -> KhataGreen
+                                else -> TextSecondary
+                            }
+                        )
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "${if (isBank) "In" else "Got"}: ${Formatters.formatRs(totalGot)}",
+                        style = MaterialTheme.typography.labelMedium.copy(color = KhataGreen, fontWeight = FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${if (isBank) "Out" else "Gave"}: ${Formatters.formatRs(totalGave)}",
+                        style = MaterialTheme.typography.labelMedium.copy(color = KhataRed, fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+        }
+
+        SearchFilterPdfRow(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            placeholder = "Search entries",
+            onPdfClick = {
+                val pdfRows = rowsWithRunning.map { (tx, runBal) ->
+                    listOf(
+                        Formatters.formatDateOnly(tx.timestamp),
+                        tx.note.ifBlank { "-" },
+                        if (tx.type == PartyTxType.GAVE) Formatters.formatRs(tx.amount) else "-",
+                        if (tx.type == PartyTxType.GOT) Formatters.formatRs(tx.amount) else "-",
+                        Formatters.formatRs(runBal)
+                    )
+                }
+                ShareAndPdfHelper.shareTablePdf(
+                    context = context,
+                    fileName = "statement_${party.name.replace(" ", "_").lowercase()}",
+                    businessName = activeBusiness?.name ?: "Digital Khata",
+                    reportTitle = "Statement: ${party.name}",
+                    summaryLine = "Net Balance: ${Formatters.formatRs(kotlin.math.abs(net))}",
+                    headers = listOf("Date", "Note", if (isBank) "Out" else "Gave", if (isBank) "In" else "Got", "Balance"),
+                    rows = pdfRows
+                )
+            },
+            modifier = Modifier.offset(y = (-14).dp)
+        )
+
+        // Ledger column headers
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1.7f))
+            Text(
+                if (isBank) "OUT" else "YOU GAVE",
+                style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (isBank) "IN" else "YOU GOT",
+                style = MaterialTheme.typography.labelSmall.copy(color = KhataGreen, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (filteredRows.isEmpty()) {
+            EmptyStateView(
+                icon = Icons.Filled.ReceiptLong,
+                title = "No entries recorded",
+                subtitle = if (isBank) "Tap MONEY OUT or MONEY IN below to record your first bank entry."
+                else "Tap YOU GAVE or YOU GOT below to record your first transaction.",
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(filteredRows, key = { it.first.id }) { (tx, runBal) ->
+                    val isGave = tx.type == PartyTxType.GAVE
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable { editingTx = tx }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1.7f)) {
+                            Text(
+                                text = Formatters.formatDateTime(tx.timestamp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                            if (tx.note.isNotBlank()) {
+                                Text(
+                                    text = tx.note,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = "Bal: ${Formatters.formatRs(kotlin.math.abs(runBal))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (isGave) KhataRedSoft.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = if (isGave) Formatters.formatAmount(tx.amount) else "",
+                                style = MaterialTheme.typography.titleSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (!isGave) KhataGreenSoft.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = if (!isGave) Formatters.formatAmount(tx.amount) else "",
+                                style = MaterialTheme.typography.titleSmall.copy(color = KhataGreen, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = DividerLight)
+                }
+            }
+        }
+
+        DualBottomActionButtons(
+            leftText = if (isBank) "MONEY OUT" else "YOU GAVE Rs",
+            rightText = if (isBank) "MONEY IN" else "YOU GOT Rs",
+            onLeftClick = { activeTxDialogType = PartyTxType.GAVE },
+            onRightClick = { activeTxDialogType = PartyTxType.GOT },
+            leftTag = "party_gave_button",
+            rightTag = "party_got_button"
+        )
+    }
+
+    activeTxDialogType?.let { type ->
+        val isGave = type == PartyTxType.GAVE
+        AmountNoteDialog(
+            title = if (isBank) (if (isGave) "Money Out" else "Money In")
+            else (if (isGave) "You Gave Rs" else "You Got Rs"),
+            accentColor = if (isGave) KhataRed else KhataGreen,
+            onDismiss = { activeTxDialogType = null },
+            onConfirm = { amt, note ->
+                onAddTransaction(amt, type, note)
+                activeTxDialogType = null
+            }
+        )
+    }
+
+    editingTx?.let { tx ->
+        val isGave = tx.type == PartyTxType.GAVE
+        AmountNoteDialog(
+            title = "Edit Entry",
+            accentColor = if (isGave) KhataRed else KhataGreen,
+            initialAmount = Formatters.formatAmount(tx.amount).replace(",", ""),
+            initialNote = tx.note,
+            confirmText = "Update",
+            onDismiss = { editingTx = null },
+            onConfirm = { amt, note ->
+                onUpdateTransaction(tx.copy(amount = amt, note = note.trim()))
+                editingTx = null
+            },
+            onDelete = {
+                onDeleteTransaction(tx.id)
+                editingTx = null
+            }
+        )
+    }
+
+    if (showEditPartyDialog) {
+        var name by remember { mutableStateOf(party.name) }
+        var phone by remember { mutableStateOf(party.phone) }
+        var acc by remember { mutableStateOf(party.accountNumber) }
+        AlertDialog(
+            onDismissRequest = { showEditPartyDialog = false },
+            title = { Text("Edit Party", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                    if (isBank) {
+                        OutlinedTextField(value = acc, onValueChange = { acc = it }, label = { Text("Account Number") }, singleLine = true)
+                    } else {
+                        OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone Number") }, singleLine = true)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            onUpdateParty(party.copy(name = name.trim(), phone = phone.trim(), accountNumber = acc.trim()))
+                            showEditPartyDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditPartyDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showDeletePartyConfirm) {
+        ConfirmDeleteDialog(
+            title = "Move Party to Bin?",
+            message = "\"${party.name}\" will be moved to the Recycle Bin. You can restore it anytime.",
+            onDismiss = { showDeletePartyConfirm = false },
+            onConfirm = {
+                showDeletePartyConfirm = false
+                onDeleteParty(party.id)
+            }
+        )
+    }
+}

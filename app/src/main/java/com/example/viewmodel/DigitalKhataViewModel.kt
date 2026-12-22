@@ -1,0 +1,677 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppDatabase
+import com.example.data.AttendanceEntity
+import com.example.data.AttendanceStatus
+import com.example.data.BillEntity
+import com.example.data.BillItemEntity
+import com.example.data.BusinessEntity
+import com.example.data.CashEntryEntity
+import com.example.data.ExpenseEntity
+import com.example.data.KhataRepository
+import com.example.data.PartyEntity
+import com.example.data.PartyTransactionEntity
+import com.example.data.PartyTxType
+import com.example.data.PartyType
+import com.example.data.SalaryPaymentEntity
+import com.example.data.StaffEntity
+import com.example.data.StockItemEntity
+import com.example.data.StockMovementEntity
+import com.example.util.Formatters
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Parties(val initialTab: Int = 0) : Screen // 0=Customers, 1=Suppliers, 2=Banks, 3=All
+    data class PartyDetail(val partyId: Long) : Screen
+    data object CashBook : Screen
+    data object StockBook : Screen
+    data class StockDetail(val itemId: Long) : Screen
+    data object BillBook : Screen
+    data class BillEditor(val billId: Long? = null) : Screen
+    data class BillPreview(val billId: Long) : Screen
+    data object StaffBook : Screen
+    data object ExpenseBook : Screen
+    data object BusinessCard : Screen
+    data object RecycleBin : Screen
+    data object Reports : Screen
+}
+
+data class PartyWithBalance(
+    val party: PartyEntity,
+    val totalGave: Double,
+    val totalGot: Double,
+    val lastTxTime: Long,
+    val totalInThisMonth: Double
+) {
+    // Customers/Suppliers: positive = You'll Get (red), negative = You'll Give (green)
+    val ledgerNet: Double get() = totalGave - totalGot
+    // Banks: positive = Bank Balance (green), negative = Overdrawn (red)
+    val bankBalance: Double get() = totalGot - totalGave
+}
+
+enum class RecycleItemType(val label: String) {
+    PARTY("Party"),
+    PARTY_TX("Ledger Entry"),
+    CASH("Cash Entry"),
+    STOCK("Stock Item"),
+    BILL("Bill"),
+    STAFF("Staff"),
+    EXPENSE("Expense")
+}
+
+data class RecycleItem(
+    val id: Long,
+    val type: RecycleItemType,
+    val title: String,
+    val subtitle: String,
+    val amountText: String,
+    val deletedAt: Long
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DigitalKhataViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = KhataRepository(AppDatabase.getInstance(application))
+
+    private val _backStack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
+    val backStack: StateFlow<List<Screen>> = _backStack.asStateFlow()
+    val currentScreen: StateFlow<Screen> = _backStack
+        .map { it.lastOrNull() ?: Screen.Home }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Screen.Home)
+
+    private val _hideBalance = MutableStateFlow(false)
+    val hideBalance: StateFlow<Boolean> = _hideBalance.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    private val _activeBusinessId = MutableStateFlow<Long?>(null)
+
+    val businesses: StateFlow<List<BusinessEntity>> = repository.businesses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeBusiness: StateFlow<BusinessEntity?> = combine(businesses, _activeBusinessId) { list, id ->
+        list.firstOrNull { it.id == id } ?: list.firstOrNull { it.isActive } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val bizIdFlow: Flow<Long> = _activeBusinessId.filterNotNull()
+
+    val partiesRaw: StateFlow<List<PartyEntity>> = bizIdFlow
+        .flatMapLatest { repository.getParties(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPartyTransactions: StateFlow<List<PartyTransactionEntity>> = bizIdFlow
+        .flatMapLatest { repository.getAllPartyTransactions(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val partiesWithBalance: StateFlow<List<PartyWithBalance>> =
+        combine(partiesRaw, allPartyTransactions) { parties, txs ->
+            val byParty = txs.groupBy { it.partyId }
+            parties.map { party ->
+                val list = byParty[party.id].orEmpty()
+                val gave = list.filter { it.type == PartyTxType.GAVE }.sumOf { it.amount }
+                val got = list.filter { it.type == PartyTxType.GOT }.sumOf { it.amount }
+                val inMonth = list.filter {
+                    it.type == PartyTxType.GOT && Formatters.isSameMonth(it.timestamp)
+                }.sumOf { it.amount }
+                val latest = list.maxOfOrNull { it.timestamp } ?: party.updatedAt
+                PartyWithBalance(party, gave, got, latest, inMonth)
+            }.sortedByDescending { it.lastTxTime }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cashEntries: StateFlow<List<CashEntryEntity>> = bizIdFlow
+        .flatMapLatest { repository.getCashEntries(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockItems: StateFlow<List<StockItemEntity>> = bizIdFlow
+        .flatMapLatest { repository.getStockItems(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockMovements: StateFlow<List<StockMovementEntity>> = bizIdFlow
+        .flatMapLatest { repository.getStockMovements(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bills: StateFlow<List<BillEntity>> = bizIdFlow
+        .flatMapLatest { repository.getBills(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val staffList: StateFlow<List<StaffEntity>> = bizIdFlow
+        .flatMapLatest { repository.getStaff(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allAttendance: StateFlow<List<AttendanceEntity>> = bizIdFlow
+        .flatMapLatest { repository.getAllAttendance(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val salaryPayments: StateFlow<List<SalaryPaymentEntity>> = bizIdFlow
+        .flatMapLatest { repository.getSalaryPayments(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val expenses: StateFlow<List<ExpenseEntity>> = bizIdFlow
+        .flatMapLatest { repository.getExpenses(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Recycle Bin unified stream
+    private val deletedPartiesFlow = bizIdFlow.flatMapLatest { repository.getDeletedParties(it) }
+    private val deletedPartyTxsFlow = bizIdFlow.flatMapLatest { repository.getDeletedPartyTransactions(it) }
+    private val deletedCashFlow = bizIdFlow.flatMapLatest { repository.getDeletedCashEntries(it) }
+    private val deletedStockFlow = bizIdFlow.flatMapLatest { repository.getDeletedStockItems(it) }
+    private val deletedBillsFlow = bizIdFlow.flatMapLatest { repository.getDeletedBills(it) }
+    private val deletedStaffFlow = bizIdFlow.flatMapLatest { repository.getDeletedStaff(it) }
+    private val deletedExpensesFlow = bizIdFlow.flatMapLatest { repository.getDeletedExpenses(it) }
+
+    val recycleItems: StateFlow<List<RecycleItem>> = combine(
+        combine(deletedPartiesFlow, deletedPartyTxsFlow, deletedCashFlow) { p, pt, c -> Triple(p, pt, c) },
+        combine(deletedStockFlow, deletedBillsFlow, deletedStaffFlow, deletedExpensesFlow) { s, b, st, e ->
+            listOf(s, b, st, e)
+        }
+    ) { (parties, partyTxs, cash), rest ->
+        @Suppress("UNCHECKED_CAST")
+        val stock = rest[0] as List<StockItemEntity>
+        @Suppress("UNCHECKED_CAST")
+        val bills = rest[1] as List<BillEntity>
+        @Suppress("UNCHECKED_CAST")
+        val staff = rest[2] as List<StaffEntity>
+        @Suppress("UNCHECKED_CAST")
+        val expenses = rest[3] as List<ExpenseEntity>
+
+        val items = mutableListOf<RecycleItem>()
+        parties.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.PARTY,
+                    title = it.name,
+                    subtitle = it.type.lowercase().replaceFirstChar(Char::uppercase),
+                    amountText = it.phone.ifBlank { it.accountNumber },
+                    deletedAt = it.deletedAt ?: it.updatedAt
+                )
+            )
+        }
+        partyTxs.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.PARTY_TX,
+                    title = if (it.type == PartyTxType.GAVE) "You Gave" else "You Got",
+                    subtitle = it.note.ifBlank { "Party transaction" },
+                    amountText = Formatters.formatRs(it.amount),
+                    deletedAt = it.deletedAt ?: it.timestamp
+                )
+            )
+        }
+        cash.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.CASH,
+                    title = if (it.type == "IN") "Cash In" else "Cash Out",
+                    subtitle = it.note.ifBlank { "Cash Book entry" },
+                    amountText = Formatters.formatRs(it.amount),
+                    deletedAt = it.deletedAt ?: it.timestamp
+                )
+            )
+        }
+        stock.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.STOCK,
+                    title = it.name,
+                    subtitle = "Stock Item (${it.unit})",
+                    amountText = Formatters.formatQty(it.quantity),
+                    deletedAt = it.deletedAt ?: it.updatedAt
+                )
+            )
+        }
+        bills.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.BILL,
+                    title = "Bill #${it.billNumber}",
+                    subtitle = it.customerName.ifBlank { "Walk-in Customer" },
+                    amountText = Formatters.formatRs(it.grandTotal),
+                    deletedAt = it.deletedAt ?: it.timestamp
+                )
+            )
+        }
+        staff.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.STAFF,
+                    title = it.name,
+                    subtitle = it.role,
+                    amountText = Formatters.formatRs(it.monthlySalary),
+                    deletedAt = it.deletedAt ?: it.createdAt
+                )
+            )
+        }
+        expenses.forEach {
+            items.add(
+                RecycleItem(
+                    id = it.id,
+                    type = RecycleItemType.EXPENSE,
+                    title = it.title,
+                    subtitle = it.category,
+                    amountText = Formatters.formatRs(it.amount),
+                    deletedAt = it.deletedAt ?: it.timestamp
+                )
+            )
+        }
+        items.sortedByDescending { it.deletedAt }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            val activeId = repository.ensureDefaultBusiness()
+            _activeBusinessId.value = activeId
+        }
+    }
+
+    // Navigation
+    fun navigate(screen: Screen) {
+        val current = _backStack.value
+        if (current.lastOrNull() == screen) return
+        _backStack.value = current + screen
+    }
+
+    fun navigateReplaceTop(screen: Screen) {
+        val current = _backStack.value
+        _backStack.value = if (current.size <= 1) listOf(screen) else current.dropLast(1) + screen
+    }
+
+    fun popBack() {
+        val current = _backStack.value
+        if (current.size > 1) {
+            _backStack.value = current.dropLast(1)
+        }
+    }
+
+    fun goHome() {
+        _backStack.value = listOf(Screen.Home)
+    }
+
+    fun toggleHideBalance() {
+        _hideBalance.value = !_hideBalance.value
+    }
+
+    private fun toast(message: String) {
+        _toastEvents.tryEmit(message)
+    }
+
+    private fun requireBizId(): Long? = _activeBusinessId.value ?: activeBusiness.value?.id
+
+    // Business Management
+    fun switchBusiness(id: Long) {
+        viewModelScope.launch {
+            repository.switchBusiness(id)
+            _activeBusinessId.value = id
+            toast("Switched business")
+        }
+    }
+
+    fun addBusiness(name: String, owner: String, phone: String, address: String, category: String) {
+        viewModelScope.launch {
+            val id = repository.addBusiness(
+                BusinessEntity(
+                    name = name.trim(),
+                    ownerName = owner.trim(),
+                    phone = phone.trim(),
+                    address = address.trim(),
+                    category = category.trim().ifBlank { "Retailer" },
+                    cardTemplate = 0,
+                    isActive = true
+                )
+            )
+            _activeBusinessId.value = id
+            toast("Business added")
+        }
+    }
+
+    fun updateBusiness(business: BusinessEntity) {
+        viewModelScope.launch {
+            repository.updateBusiness(business)
+            toast("Business updated")
+        }
+    }
+
+    fun deleteBusiness(business: BusinessEntity) {
+        viewModelScope.launch {
+            repository.deleteBusiness(business)
+            val newId = repository.ensureDefaultBusiness()
+            _activeBusinessId.value = newId
+            toast("Business removed")
+        }
+    }
+
+    // Parties
+    fun transactionsForParty(partyId: Long): Flow<List<PartyTransactionEntity>> =
+        repository.getTransactionsForParty(partyId)
+
+    fun addParty(name: String, phone: String, accountNumber: String, type: String) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val partyId = repository.addParty(
+                PartyEntity(
+                    businessId = bizId,
+                    name = name.trim(),
+                    phone = phone.trim(),
+                    accountNumber = accountNumber.trim(),
+                    type = type
+                )
+            )
+            toast(
+                when (type) {
+                    PartyType.SUPPLIER -> "Supplier added"
+                    PartyType.BANK -> "Bank account added"
+                    else -> "Customer added"
+                }
+            )
+            navigate(Screen.PartyDetail(partyId))
+        }
+    }
+
+    fun updateParty(party: PartyEntity) {
+        viewModelScope.launch {
+            repository.updateParty(party)
+            toast("Party updated")
+        }
+    }
+
+    fun deleteParty(partyId: Long) {
+        viewModelScope.launch {
+            repository.softDeleteParty(partyId)
+            toast("Moved to Recycle Bin")
+            if (currentScreen.value is Screen.PartyDetail) popBack()
+        }
+    }
+
+    fun addPartyTransaction(partyId: Long, amount: Double, type: String, note: String, timestamp: Long = System.currentTimeMillis()) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addPartyTransaction(
+                PartyTransactionEntity(
+                    businessId = bizId,
+                    partyId = partyId,
+                    amount = amount,
+                    type = type,
+                    note = note.trim(),
+                    timestamp = timestamp
+                )
+            )
+            toast("Entry saved")
+        }
+    }
+
+    fun updatePartyTransaction(tx: PartyTransactionEntity) {
+        viewModelScope.launch {
+            repository.updatePartyTransaction(tx)
+            toast("Entry updated")
+        }
+    }
+
+    fun deletePartyTransaction(txId: Long) {
+        viewModelScope.launch {
+            repository.softDeletePartyTransaction(txId)
+            toast("Entry moved to Recycle Bin")
+        }
+    }
+
+    // Cash Book
+    fun addCashEntry(amount: Double, type: String, note: String, timestamp: Long = System.currentTimeMillis()) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addCashEntry(
+                CashEntryEntity(
+                    businessId = bizId,
+                    amount = amount,
+                    type = type,
+                    note = note.trim(),
+                    timestamp = timestamp
+                )
+            )
+            toast(if (type == "IN") "Cash In saved" else "Cash Out saved")
+        }
+    }
+
+    fun updateCashEntry(entry: CashEntryEntity) {
+        viewModelScope.launch {
+            repository.updateCashEntry(entry)
+            toast("Cash entry updated")
+        }
+    }
+
+    fun deleteCashEntry(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteCashEntry(id)
+            toast("Moved to Recycle Bin")
+        }
+    }
+
+    // Stock Book
+    fun movementsForStockItem(itemId: Long): Flow<List<StockMovementEntity>> =
+        repository.getStockMovementsForItem(itemId)
+
+    fun addStockItem(name: String, unit: String, qty: Double, purchasePrice: Double, salePrice: Double, lowStock: Double) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addStockItem(
+                StockItemEntity(
+                    businessId = bizId,
+                    name = name.trim(),
+                    unit = unit.trim().ifBlank { "Pieces (pcs)" },
+                    quantity = qty,
+                    purchasePrice = purchasePrice,
+                    salePrice = salePrice,
+                    lowStockThreshold = lowStock
+                )
+            )
+            toast("Stock item added")
+        }
+    }
+
+    fun updateStockItem(item: StockItemEntity) {
+        viewModelScope.launch {
+            repository.updateStockItem(item)
+            toast("Stock item updated")
+        }
+    }
+
+    fun recordStockMovement(item: StockItemEntity, type: String, qty: Double, unitPrice: Double, note: String) {
+        viewModelScope.launch {
+            repository.recordStockMovement(item, type, qty, unitPrice, note.trim())
+            toast(if (type == "IN") "Stock added" else "Stock removed")
+        }
+    }
+
+    fun deleteStockItem(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteStockItem(id)
+            toast("Moved to Recycle Bin")
+            if (currentScreen.value is Screen.StockDetail) popBack()
+        }
+    }
+
+    // Bill Book
+    fun itemsForBill(billId: Long): Flow<List<BillItemEntity>> = repository.getItemsForBill(billId)
+
+    suspend fun loadBillItemsOnce(billId: Long): List<BillItemEntity> = repository.getItemsForBillOnce(billId)
+
+    fun saveBill(
+        existingBill: BillEntity?,
+        partyId: Long?,
+        customerName: String,
+        lineItems: List<BillItemEntity>,
+        taxPercent: Double,
+        discountPercent: Double,
+        paymentMode: String,
+        notes: String,
+        terms: String,
+        colorIndex: Int,
+        timestamp: Long,
+        syncToCashOrParty: Boolean
+    ) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val savedId = repository.saveBill(
+                businessId = bizId,
+                existingBill = existingBill,
+                partyId = partyId,
+                customerName = customerName.trim(),
+                lineItems = lineItems,
+                taxPercent = taxPercent,
+                discountPercent = discountPercent,
+                paymentMode = paymentMode,
+                notes = notes.trim(),
+                terms = terms.trim(),
+                colorIndex = colorIndex,
+                timestamp = timestamp,
+                syncToCashOrParty = syncToCashOrParty
+            )
+            toast(if (existingBill == null) "Bill created" else "Bill updated")
+            navigateReplaceTop(Screen.BillPreview(savedId))
+        }
+    }
+
+    fun updateBillColor(bill: BillEntity, colorIndex: Int) {
+        viewModelScope.launch {
+            repository.updateBillColor(bill, colorIndex)
+        }
+    }
+
+    fun deleteBill(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteBill(id)
+            toast("Moved to Recycle Bin")
+            if (currentScreen.value is Screen.BillPreview) popBack()
+        }
+    }
+
+    // Staff Book
+    fun addStaff(name: String, role: String, phone: String, salary: Double) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addStaff(
+                StaffEntity(
+                    businessId = bizId,
+                    name = name.trim(),
+                    role = role.trim().ifBlank { "Staff" },
+                    phone = phone.trim(),
+                    monthlySalary = salary
+                )
+            )
+            toast("Staff member added")
+        }
+    }
+
+    fun updateStaff(staff: StaffEntity) {
+        viewModelScope.launch {
+            repository.updateStaff(staff)
+            toast("Staff updated")
+        }
+    }
+
+    fun markAttendance(staffId: Long, status: String = AttendanceStatus.PRESENT, dateKey: String = Formatters.todayDateKey()) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.markAttendance(bizId, staffId, dateKey, status)
+        }
+    }
+
+    fun paySalary(staff: StaffEntity, amount: Double, note: String, alsoLogExpense: Boolean) {
+        viewModelScope.launch {
+            repository.paySalary(staff, amount, note.trim(), alsoLogExpense)
+            toast("Salary payment recorded")
+        }
+    }
+
+    fun deleteStaff(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteStaff(id)
+            toast("Moved to Recycle Bin")
+        }
+    }
+
+    // Expense Book
+    fun addExpense(title: String, category: String, amount: Double, paymentMode: String, note: String, timestamp: Long = System.currentTimeMillis()) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addExpense(
+                ExpenseEntity(
+                    businessId = bizId,
+                    title = title.trim(),
+                    category = category,
+                    amount = amount,
+                    paymentMode = paymentMode,
+                    note = note.trim(),
+                    timestamp = timestamp
+                )
+            )
+            toast("Expense saved")
+        }
+    }
+
+    fun updateExpense(expense: ExpenseEntity) {
+        viewModelScope.launch {
+            repository.updateExpense(expense)
+            toast("Expense updated")
+        }
+    }
+
+    fun deleteExpense(id: Long) {
+        viewModelScope.launch {
+            repository.softDeleteExpense(id)
+            toast("Moved to Recycle Bin")
+        }
+    }
+
+    // Recycle Bin
+    fun restoreRecycleItem(item: RecycleItem) {
+        viewModelScope.launch {
+            when (item.type) {
+                RecycleItemType.PARTY -> repository.restoreParty(item.id)
+                RecycleItemType.PARTY_TX -> repository.restorePartyTransaction(item.id)
+                RecycleItemType.CASH -> repository.restoreCashEntry(item.id)
+                RecycleItemType.STOCK -> repository.restoreStockItem(item.id)
+                RecycleItemType.BILL -> repository.restoreBill(item.id)
+                RecycleItemType.STAFF -> repository.restoreStaff(item.id)
+                RecycleItemType.EXPENSE -> repository.restoreExpense(item.id)
+            }
+            toast("${item.title} restored")
+        }
+    }
+
+    fun deleteRecycleItemForever(item: RecycleItem) {
+        viewModelScope.launch {
+            when (item.type) {
+                RecycleItemType.PARTY -> repository.deletePartyForever(item.id)
+                RecycleItemType.PARTY_TX -> repository.deletePartyTransactionForever(item.id)
+                RecycleItemType.CASH -> repository.deleteCashEntryForever(item.id)
+                RecycleItemType.STOCK -> repository.deleteStockItemForever(item.id)
+                RecycleItemType.BILL -> repository.deleteBillForever(item.id)
+                RecycleItemType.STAFF -> repository.deleteStaffForever(item.id)
+                RecycleItemType.EXPENSE -> repository.deleteExpenseForever(item.id)
+            }
+            toast("Permanently deleted")
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Digital Khata",
+  "description": "Offline business accounting and ledger manager for parties, cash book, inventory stock, digital bills, staff attendance, payroll, expenses, and digital business cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

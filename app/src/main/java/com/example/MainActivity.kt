@@ -1,0 +1,485 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContactPage
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.CashTxType
+import com.example.ui.components.KhataHeaderBrush
+import com.example.ui.screens.BillBookScreen
+import com.example.ui.screens.BillEditorScreen
+import com.example.ui.screens.BillPreviewScreen
+import com.example.ui.screens.BusinessCardScreen
+import com.example.ui.screens.BusinessFormDialog
+import com.example.ui.screens.CashBookScreen
+import com.example.ui.screens.ExpenseBookScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.PartiesScreen
+import com.example.ui.screens.PartyDetailScreen
+import com.example.ui.screens.RecycleBinScreen
+import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.StaffBookScreen
+import com.example.ui.screens.StockBookScreen
+import com.example.ui.screens.StockDetailScreen
+import com.example.ui.theme.BrandOrange
+import com.example.ui.theme.BrandPeachTint
+import com.example.ui.theme.DigitalKhataTheme
+import com.example.ui.theme.KhataGreenBright
+import com.example.ui.theme.TextSecondary
+import com.example.util.Formatters
+import com.example.viewmodel.DigitalKhataViewModel
+import com.example.viewmodel.Screen
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            DigitalKhataTheme {
+                DigitalKhataApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
+    val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
+    val businesses by viewModel.businesses.collectAsStateWithLifecycle()
+    val activeBusiness by viewModel.activeBusiness.collectAsStateWithLifecycle()
+    val partiesWithBalance by viewModel.partiesWithBalance.collectAsStateWithLifecycle()
+    val partiesRaw by viewModel.partiesRaw.collectAsStateWithLifecycle()
+    val hideBalance by viewModel.hideBalance.collectAsStateWithLifecycle()
+    val cashEntries by viewModel.cashEntries.collectAsStateWithLifecycle()
+    val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
+    val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
+    val bills by viewModel.bills.collectAsStateWithLifecycle()
+    val staffList by viewModel.staffList.collectAsStateWithLifecycle()
+    val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
+    val salaryPayments by viewModel.salaryPayments.collectAsStateWithLifecycle()
+    val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+    val recycleItems by viewModel.recycleItems.collectAsStateWithLifecycle()
+
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showBusinessSwitcher by remember { mutableStateOf(false) }
+    var showAddBusinessDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.toastEvents.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val cashInHand = remember(cashEntries) {
+        cashEntries.filter { it.type == CashTxType.IN }.sumOf { it.amount } -
+            cashEntries.filter { it.type == CashTxType.OUT }.sumOf { it.amount }
+    }
+    val monthSales = remember(bills) {
+        bills.filter { Formatters.isSameMonth(it.timestamp) }.sumOf { it.grandTotal }
+    }
+    val monthExpense = remember(expenses) {
+        expenses.filter { Formatters.isSameMonth(it.timestamp) }.sumOf { it.amount }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = currentScreen is Screen.Home || currentScreen is Screen.Parties,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(292.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KhataHeaderBrush)
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Storefront, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = activeBusiness?.name ?: "My Business",
+                                    style = MaterialTheme.typography.titleMedium.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "Digital Khata · Offline",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = Color.White.copy(alpha = 0.85f))
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                DrawerNavRow("Home Hub", Icons.Filled.Home, currentScreen is Screen.Home) {
+                    scope.launch { drawerState.close() }
+                    viewModel.goHome()
+                }
+                DrawerNavRow("Party Ledger", Icons.Filled.Group, currentScreen is Screen.Parties) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.Parties(0))
+                }
+                DrawerNavRow("Cash Book", Icons.Filled.AccountBalanceWallet, currentScreen is Screen.CashBook) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.CashBook)
+                }
+                DrawerNavRow("Stock Book", Icons.Filled.Inventory2, currentScreen is Screen.StockBook) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.StockBook)
+                }
+                DrawerNavRow("Bill Book", Icons.Filled.ReceiptLong, currentScreen is Screen.BillBook) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.BillBook)
+                }
+                DrawerNavRow("Staff Book", Icons.Filled.Badge, currentScreen is Screen.StaffBook) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.StaffBook)
+                }
+                DrawerNavRow("Expense Book", Icons.Filled.Payments, currentScreen is Screen.ExpenseBook) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.ExpenseBook)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                DrawerNavRow("Business Card", Icons.Filled.ContactPage, currentScreen is Screen.BusinessCard) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.BusinessCard)
+                }
+                DrawerNavRow("Reports & PDF", Icons.Filled.Analytics, currentScreen is Screen.Reports) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.Reports)
+                }
+                DrawerNavRow("Recycle Bin (${recycleItems.size})", Icons.Filled.DeleteOutline, currentScreen is Screen.RecycleBin) {
+                    scope.launch { drawerState.close() }
+                    viewModel.navigate(Screen.RecycleBin)
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                AnimatedContent(
+                    targetState = currentScreen,
+                    transitionSpec = {
+                        (slideInHorizontally { it / 6 } + fadeIn()) togetherWith
+                            (slideOutHorizontally { -it / 6 } + fadeOut())
+                    },
+                    label = "screen_transition"
+                ) { screen ->
+                    when (screen) {
+                        is Screen.Home -> HomeScreen(
+                            activeBusiness = activeBusiness,
+                            parties = partiesWithBalance,
+                            cashInHand = cashInHand,
+                            stockItems = stockItems,
+                            monthSales = monthSales,
+                            monthExpense = monthExpense,
+                            recycleCount = recycleItems.size,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenBusinessSwitcher = { showBusinessSwitcher = true },
+                            onNavigate = viewModel::navigate
+                        )
+                        is Screen.Parties -> PartiesScreen(
+                            initialTab = screen.initialTab,
+                            activeBusiness = activeBusiness,
+                            parties = partiesWithBalance,
+                            hideBalance = hideBalance,
+                            onToggleHideBalance = viewModel::toggleHideBalance,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenBusinessSwitcher = { showBusinessSwitcher = true },
+                            onNavigate = viewModel::navigate,
+                            onAddParty = viewModel::addParty,
+                            onBack = viewModel::popBack
+                        )
+                        is Screen.PartyDetail -> {
+                            val party = partiesRaw.firstOrNull { it.id == screen.partyId }
+                            PartyDetailScreen(
+                                party = party,
+                                activeBusiness = activeBusiness,
+                                transactionsFlow = viewModel.transactionsForParty(screen.partyId),
+                                onBack = viewModel::popBack,
+                                onAddTransaction = { amt, type, note ->
+                                    viewModel.addPartyTransaction(screen.partyId, amt, type, note)
+                                },
+                                onUpdateTransaction = viewModel::updatePartyTransaction,
+                                onDeleteTransaction = viewModel::deletePartyTransaction,
+                                onUpdateParty = viewModel::updateParty,
+                                onDeleteParty = viewModel::deleteParty
+                            )
+                        }
+                        is Screen.CashBook -> CashBookScreen(
+                            activeBusiness = activeBusiness,
+                            entries = cashEntries,
+                            onBack = viewModel::popBack,
+                            onAddEntry = viewModel::addCashEntry,
+                            onUpdateEntry = viewModel::updateCashEntry,
+                            onDeleteEntry = viewModel::deleteCashEntry
+                        )
+                        is Screen.StockBook -> StockBookScreen(
+                            activeBusiness = activeBusiness,
+                            items = stockItems,
+                            movements = stockMovements,
+                            onBack = viewModel::popBack,
+                            onItemClick = { id -> viewModel.navigate(Screen.StockDetail(id)) },
+                            onAddItem = viewModel::addStockItem
+                        )
+                        is Screen.StockDetail -> {
+                            val item = stockItems.firstOrNull { it.id == screen.itemId }
+                            StockDetailScreen(
+                                item = item,
+                                movementsFlow = viewModel.movementsForStockItem(screen.itemId),
+                                onBack = viewModel::popBack,
+                                onRecordMovement = viewModel::recordStockMovement,
+                                onUpdateItem = viewModel::updateStockItem,
+                                onDeleteItem = viewModel::deleteStockItem
+                            )
+                        }
+                        is Screen.BillBook -> BillBookScreen(
+                            activeBusiness = activeBusiness,
+                            bills = bills,
+                            onBack = viewModel::popBack,
+                            onCreateBill = { viewModel.navigate(Screen.BillEditor(null)) },
+                            onOpenBill = { id -> viewModel.navigate(Screen.BillPreview(id)) }
+                        )
+                        is Screen.BillEditor -> {
+                            val existing = screen.billId?.let { id -> bills.firstOrNull { it.id == id } }
+                            BillEditorScreen(
+                                existingBill = existing,
+                                parties = partiesRaw,
+                                loadItems = viewModel::loadBillItemsOnce,
+                                onBack = viewModel::popBack,
+                                onSave = viewModel::saveBill
+                            )
+                        }
+                        is Screen.BillPreview -> {
+                            val bill = bills.firstOrNull { it.id == screen.billId }
+                            BillPreviewScreen(
+                                bill = bill,
+                                activeBusiness = activeBusiness,
+                                itemsFlow = viewModel.itemsForBill(screen.billId),
+                                onBack = viewModel::popBack,
+                                onEdit = { id -> viewModel.navigate(Screen.BillEditor(id)) },
+                                onColorChange = viewModel::updateBillColor,
+                                onDelete = viewModel::deleteBill
+                            )
+                        }
+                        is Screen.StaffBook -> StaffBookScreen(
+                            staffList = staffList,
+                            allAttendance = allAttendance,
+                            salaryPayments = salaryPayments,
+                            onBack = viewModel::popBack,
+                            onAddStaff = viewModel::addStaff,
+                            onMarkAttendance = viewModel::markAttendance,
+                            onPaySalary = viewModel::paySalary,
+                            onDeleteStaff = viewModel::deleteStaff
+                        )
+                        is Screen.ExpenseBook -> ExpenseBookScreen(
+                            activeBusiness = activeBusiness,
+                            expenses = expenses,
+                            onBack = viewModel::popBack,
+                            onAddExpense = viewModel::addExpense,
+                            onUpdateExpense = viewModel::updateExpense,
+                            onDeleteExpense = viewModel::deleteExpense
+                        )
+                        is Screen.BusinessCard -> BusinessCardScreen(
+                            businesses = businesses,
+                            activeBusiness = activeBusiness,
+                            onBack = viewModel::popBack,
+                            onSwitchBusiness = viewModel::switchBusiness,
+                            onAddBusiness = viewModel::addBusiness,
+                            onUpdateBusiness = viewModel::updateBusiness,
+                            onDeleteBusiness = viewModel::deleteBusiness
+                        )
+                        is Screen.RecycleBin -> RecycleBinScreen(
+                            items = recycleItems,
+                            onBack = viewModel::popBack,
+                            onRestore = viewModel::restoreRecycleItem,
+                            onDeleteForever = viewModel::deleteRecycleItemForever
+                        )
+                        is Screen.Reports -> ReportsScreen(
+                            activeBusiness = activeBusiness,
+                            parties = partiesWithBalance,
+                            cashEntries = cashEntries,
+                            stockItems = stockItems,
+                            bills = bills,
+                            staffList = staffList,
+                            expenses = expenses,
+                            onBack = viewModel::popBack
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBusinessSwitcher) {
+        AlertDialog(
+            onDismissRequest = { showBusinessSwitcher = false },
+            title = { Text("Switch Business", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    businesses.forEach { biz ->
+                        val active = biz.id == activeBusiness?.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) BrandPeachTint else Color.Transparent)
+                                .clickable {
+                                    viewModel.switchBusiness(biz.id)
+                                    showBusinessSwitcher = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Storefront, contentDescription = null, tint = BrandOrange)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(biz.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text(biz.category, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                            if (active) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = "Active", tint = KhataGreenBright)
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showBusinessSwitcher = false
+                                showAddBusinessDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, tint = BrandOrange)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Create New Business", color = BrandOrange, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBusinessSwitcher = false
+                    viewModel.navigate(Screen.BusinessCard)
+                }) { Text("Business Cards") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBusinessSwitcher = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showAddBusinessDialog) {
+        BusinessFormDialog(
+            title = "New Business",
+            onDismiss = { showAddBusinessDialog = false },
+            onSave = { name, owner, phone, addr, cat ->
+                viewModel.addBusiness(name, owner, phone, addr, cat)
+                showAddBusinessDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun DrawerNavRow(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+        icon = { Icon(icon, contentDescription = null) },
+        selected = selected,
+        onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = BrandPeachTint,
+            selectedIconColor = BrandOrange,
+            selectedTextColor = BrandOrange
+        ),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    )
+}
