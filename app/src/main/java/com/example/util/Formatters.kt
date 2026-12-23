@@ -503,10 +503,13 @@ object ShareAndPdfHelper {
         val isSupplierBill = isPurchaseBill || (isTotalBill && isSupplierParty)
         val hasPaymentBox = !isSupplierBill &&
             (bill.paymentBankName.isNotBlank() || bill.paymentAccountNumber.isNotBlank())
-        val paymentLinesCount = (if (bill.paymentBankName.isNotBlank()) 1 else 0) +
-            (if (bill.paymentAccountTitle.isNotBlank()) 1 else 0) +
+        val rightPaymentLinesCount = (if (bill.paymentAccountTitle.isNotBlank()) 1 else 0) +
             (if (bill.paymentAccountNumber.isNotBlank()) 1 else 0)
-        val paymentBoxHeight = if (hasPaymentBox) (58f + paymentLinesCount * 34f + 26f) else 0f
+        val paymentLinesCount = maxOf(
+            if (bill.paymentBankName.isNotBlank()) 1 else 0,
+            rightPaymentLinesCount
+        )
+        val paymentBoxHeight = if (hasPaymentBox) (48f + paymentLinesCount * 32f + 30f) else 0f
 
         val headerHeight = 250f +
             (if (business.phone.isNotBlank()) 34f else 0f) +
@@ -631,25 +634,27 @@ object ShareAndPdfHelper {
         }
 
         if (hasPaymentBox) {
-            val boxH = 54f + paymentLinesCount * 34f
+            val boxH = 44f + paymentLinesCount * 32f + 16f
             val boxRect = RectF(padX, blockY, width - padX, blockY + boxH)
             canvas.drawRoundRect(boxRect, 12f, 12f, headerBgPaint)
             canvas.drawRoundRect(boxRect, 12f, 12f, badgeBorderPaint)
-            var py = blockY + 34f
-            canvas.drawText("PAYMENT DETAILS", padX + 22f, py, labelPaint)
+            val leftX = padX + 20f
+            val rightX = width - padX - 20f
+            canvas.drawText("PAYMENT DETAILS", leftX, blockY + 30f, labelPaint)
+            val detailsStartY = blockY + 62f
             if (bill.paymentBankName.isNotBlank()) {
-                py += 34f
-                canvas.drawText(bill.paymentBankName, padX + 22f, py, boldPaint)
+                val bankY = if (rightPaymentLinesCount == 2) detailsStartY + 15f else detailsStartY
+                canvas.drawText(bill.paymentBankName, leftX, bankY, boldPaint)
             }
+            var ry = detailsStartY
             if (bill.paymentAccountTitle.isNotBlank()) {
-                py += 32f
-                canvas.drawText(bill.paymentAccountTitle, padX + 22f, py, subPaint)
+                canvas.drawText(bill.paymentAccountTitle, rightX, ry, rightSub)
+                ry += 32f
             }
             if (bill.paymentAccountNumber.isNotBlank()) {
-                py += 34f
-                canvas.drawText(bill.paymentAccountNumber, padX + 22f, py, boldPaint)
+                canvas.drawText(bill.paymentAccountNumber, rightX, ry, rightBold)
             }
-            blockY += boxH + 34f
+            blockY += boxH + 24f
         }
 
         // Full-width totals block matching the on-screen bill preview

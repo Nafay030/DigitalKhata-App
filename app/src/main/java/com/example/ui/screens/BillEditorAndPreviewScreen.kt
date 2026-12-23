@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BillEntity
@@ -833,7 +834,7 @@ fun BillPreviewScreen(
                                     .clickable { showOwnAccountPicker = true }
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
@@ -844,34 +845,58 @@ fun BillPreviewScreen(
                                             letterSpacing = 0.8.sp
                                         )
                                     )
-                                    if (bill.paymentBankName.isNotBlank()) {
-                                        Text(
-                                            text = bill.paymentBankName,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                color = BillInk,
-                                                fontWeight = FontWeight.Bold
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        if (bill.paymentBankName.isNotBlank()) {
+                                            Text(
+                                                text = bill.paymentBankName,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    color = BillInk,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        )
-                                    }
-                                    if (bill.paymentAccountTitle.isNotBlank()) {
-                                        Text(
-                                            text = bill.paymentAccountTitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = BillInkSecondary
-                                        )
-                                    }
-                                    if (bill.paymentAccountNumber.isNotBlank()) {
-                                        Text(
-                                            text = bill.paymentAccountNumber,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                color = BillInk,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                        if (bill.paymentAccountTitle.isNotBlank() || bill.paymentAccountNumber.isNotBlank()) {
+                                            Column(
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                            ) {
+                                                if (bill.paymentAccountTitle.isNotBlank()) {
+                                                    Text(
+                                                        text = bill.paymentAccountTitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = BillInkSecondary,
+                                                        textAlign = TextAlign.End,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (bill.paymentAccountNumber.isNotBlank()) {
+                                                    Text(
+                                                        text = bill.paymentAccountNumber,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            color = BillInk,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        textAlign = TextAlign.End,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
 
                         Column(
