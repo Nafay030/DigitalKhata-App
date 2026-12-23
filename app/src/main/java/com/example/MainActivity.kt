@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -195,6 +197,11 @@ fun DigitalKhataApp(
         gesturesEnabled = currentScreen is Screen.Home || currentScreen is Screen.Parties,
         drawerContent = {
             ModalDrawerSheet(modifier = Modifier.width(292.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -301,6 +308,8 @@ fun DigitalKhataApp(
                             checkedTrackColor = BrandOrange
                         )
                     )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
