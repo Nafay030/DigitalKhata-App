@@ -1,5 +1,6 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,11 +12,19 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
 import com.example.data.BusinessEntity
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.DecimalFormat
@@ -355,11 +364,6 @@ object ShareAndPdfHelper {
             canvas.drawText("Notes:", 40f, y, boldPaint)
             canvas.drawText(bill.notes.take(80), 40f, y + 16f, bodyPaint)
         }
-        if (bill.terms.isNotBlank()) {
-            y += 42f
-            canvas.drawText("Terms & Conditions:", 40f, y, boldPaint)
-            canvas.drawText(bill.terms.take(80), 40f, y + 16f, bodyPaint)
-        }
 
         canvas.drawText("Digital Khata Invoice", 40f, pageHeight - 28f, bodyPaint)
         pdf.finishPage(page)
@@ -371,29 +375,406 @@ object ShareAndPdfHelper {
         shareFile(context, file, "application/pdf", "Share Invoice #${bill.billNumber}")
     }
 
-    fun shareBusinessCardImage(context: Context, business: BusinessEntity) {
+    private fun invoiceAccentColor(colorIndex: Int): Int {
+        val accentHex = when (colorIndex) {
+            1 -> "#64748B"
+            2 -> "#0D7C7B"
+            3 -> "#1E293B"
+            else -> "#E64A19"
+        }
+        return Color.parseColor(accentHex)
+    }
+
+    fun renderInvoiceBitmap(
+        business: BusinessEntity,
+        bill: BillEntity,
+        items: List<BillItemEntity>
+    ): Bitmap {
         val width = 1080
-        val height = 620
+        val padX = 72f
+        val contentWidth = width - padX * 2f
+        val ink = Color.parseColor("#111827")
+        val inkSecondary = Color.parseColor("#475569")
+        val muted = Color.parseColor("#64748B")
+        val ruleColor = Color.parseColor("#E2E8F0")
+        val headerBgColor = Color.parseColor("#F1F5F9")
+
+        val inkRulePaint = Paint().apply {
+            color = ink
+            strokeWidth = 3f
+        }
+        val linePaint = Paint().apply {
+            color = ruleColor
+            strokeWidth = 2f
+        }
+        val headerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerBgColor }
+        val badgeBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ruleColor
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 62f
+            letterSpacing = 0.06f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bizPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 32f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkSecondary
+            textSize = 24f
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = muted
+            textSize = 22f
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = muted
+            textSize = 21f
+            letterSpacing = 0.05f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val rightBold = Paint(boldPaint).apply { textAlign = Paint.Align.RIGHT }
+        val rightSub = Paint(subPaint).apply { textAlign = Paint.Align.RIGHT }
+        val rightMuted = Paint(mutedPaint).apply { textAlign = Paint.Align.RIGHT }
+        val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 22f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val headerRight = Paint(headerTextPaint).apply { textAlign = Paint.Align.RIGHT }
+        val itemDescPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 26f
+        }
+        val itemValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkSecondary
+            textSize = 25f
+            textAlign = Paint.Align.RIGHT
+        }
+        val itemTotalPaint = Paint(itemValPaint).apply {
+            color = ink
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 21f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 32f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val totalRight = Paint(totalPaint).apply { textAlign = Paint.Align.RIGHT }
+        val noteTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkSecondary
+            textSize = 23f
+        }
+
+        val descColWidth = (contentWidth * 0.46f).toInt()
+        val itemLayouts = items.map { item ->
+            StaticLayout.Builder.obtain(
+                item.description, 0, item.description.length, itemDescPaint, descColWidth
+            ).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+        }
+        val notesLayout = if (bill.notes.isNotBlank()) {
+            StaticLayout.Builder.obtain(
+                bill.notes, 0, bill.notes.length, noteTextPaint, (contentWidth * 0.46f).toInt()
+            ).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+        } else null
+
+        val headerHeight = 250f +
+            (if (business.phone.isNotBlank()) 34f else 0f) +
+            (if (business.address.isNotBlank()) 34f else 0f)
+        val rowsHeight = if (items.isEmpty()) 90f else itemLayouts.sumOf { (it.height + 48).toDouble() }.toFloat()
+        val notesBlockHeight = if (notesLayout != null) notesLayout.height + 48f else 0f
+        val totalsBlockHeight = maxOf(210f, notesBlockHeight) + 96f
+        val contentTotalHeight = (72f + headerHeight + 130f + 68f + rowsHeight + 80f + totalsBlockHeight + 60f).toInt()
+        // Keep full clean A4-like vertical bill proportion (1080 x 1528 minimum)
+        val height = maxOf(1528, contentTotalHeight)
+
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
 
-        val resId = when (business.cardTemplate) {
-            1 -> R.drawable.img_card_gold_wave
-            2 -> R.drawable.img_card_navy_geo
-            else -> R.drawable.img_card_mandala
+        var y = 126f
+        canvas.drawText("INVOICE", padX, y, titlePaint)
+        canvas.drawText("Bill #${bill.billNumber}", width - padX, y - 24f, rightBold)
+        canvas.drawText(Formatters.formatDateOnly(bill.timestamp), width - padX, y + 12f, rightSub)
+        canvas.drawText(Formatters.formatTimeOnly(bill.timestamp), width - padX, y + 42f, rightMuted)
+
+        val statusLabel = bill.paymentMode.replace("_", " ")
+        val badgeWidth = badgeTextPaint.measureText(statusLabel) + 40f
+        val badgeRect = RectF(width - padX - badgeWidth, y + 60f, width - padX, y + 102f)
+        canvas.drawRoundRect(badgeRect, 12f, 12f, headerBgPaint)
+        canvas.drawRoundRect(badgeRect, 12f, 12f, badgeBorderPaint)
+        canvas.drawText(statusLabel, badgeRect.centerX(), badgeRect.centerY() + 7f, badgeTextPaint)
+
+        y += 54f
+        canvas.drawText(business.name.ifBlank { "My Business" }, padX, y, bizPaint)
+        if (business.phone.isNotBlank()) {
+            y += 34f
+            canvas.drawText(business.phone, padX, y, subPaint)
         }
-        val bg = BitmapFactory.decodeResource(context.resources, resId)
-        val destRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        canvas.drawBitmap(bg, Rect(0, 0, bg.width, bg.height), destRect, Paint(Paint.FILTER_BITMAP_FLAG))
+        if (business.address.isNotBlank()) {
+            y += 34f
+            canvas.drawText(business.address.take(46), padX, y, subPaint)
+        }
 
-        val isDark = business.cardTemplate == 2
-        val primaryColor = when (business.cardTemplate) {
+        y = maxOf(y + 56f, 22f + headerHeight + 18f)
+        canvas.drawLine(padX, y, width - padX, y, inkRulePaint)
+        y += 44f
+
+        canvas.drawText("BILL TO", padX, y, labelPaint)
+        y += 36f
+        canvas.drawText(bill.customerName.ifBlank { "Walk-in Customer" }, padX, y, bizPaint)
+        y += 50f
+
+        // Clean light-gray table header
+        val tableHeaderHeight = 64f
+        val tableHeaderRect = RectF(padX, y, width - padX, y + tableHeaderHeight)
+        canvas.drawRoundRect(tableHeaderRect, 10f, 10f, headerBgPaint)
+        val colQtyX = padX + contentWidth * 0.60f
+        val colRateX = padX + contentWidth * 0.79f
+        val colTotalX = width - padX - 20f
+        val headerBaseY = y + 40f
+        canvas.drawText("ITEM", padX + 20f, headerBaseY, headerTextPaint)
+        canvas.drawText("QTY", colQtyX, headerBaseY, headerRight)
+        canvas.drawText("RATE", colRateX, headerBaseY, headerRight)
+        canvas.drawText("TOTAL", colTotalX, headerBaseY, headerRight)
+        y += tableHeaderHeight
+
+        if (items.isEmpty()) {
+            canvas.drawText("No items added", padX + 20f, y + 54f, mutedPaint)
+        } else {
+            items.forEachIndexed { idx, item ->
+                val layout = itemLayouts[idx]
+                val rowTop = y + 24f
+                canvas.save()
+                canvas.translate(padX + 20f, rowTop)
+                layout.draw(canvas)
+                canvas.restore()
+
+                val valY = rowTop + 23f
+                canvas.drawText(Formatters.formatQty(item.quantity), colQtyX, valY, itemValPaint)
+                canvas.drawText(Formatters.formatAmount(item.unitPrice), colRateX, valY, itemValPaint)
+                canvas.drawText(Formatters.formatAmount(item.total), colTotalX, valY, itemTotalPaint)
+
+                y += layout.height + 48f
+                canvas.drawLine(padX, y, width - padX, y, linePaint)
+            }
+        }
+
+        // Anchor totals, notes/terms, and footer cleanly at the bottom of the bill
+        val footerLineY = height - 96f
+        val bottomBlockStartY = maxOf(y + 56f, footerLineY - totalsBlockHeight + 48f)
+        canvas.drawLine(padX, bottomBlockStartY - 26f, width - padX, bottomBlockStartY - 26f, linePaint)
+
+        var blockY = bottomBlockStartY
+        if (notesLayout != null) {
+            canvas.drawText("Notes", padX, blockY + 18f, boldPaint)
+            blockY += 32f
+            canvas.save()
+            canvas.translate(padX, blockY)
+            notesLayout.draw(canvas)
+            canvas.restore()
+            blockY += notesLayout.height + 32f
+        }
+
+        // Full-width totals block matching the on-screen bill preview
+        val totalsStartY = blockY + 16f
+        var rightY = totalsStartY
+        canvas.drawText("Sub-total", padX, rightY, subPaint)
+        canvas.drawText(Formatters.formatRs(bill.subtotal), width - padX, rightY, rightBold)
+        if (bill.taxPercent > 0.0) {
+            rightY += 40f
+            canvas.drawText("Tax (${Formatters.formatQty(bill.taxPercent)}%)", padX, rightY, subPaint)
+            canvas.drawText(
+                Formatters.formatRs(bill.subtotal * bill.taxPercent / 100.0),
+                width - padX,
+                rightY,
+                rightBold
+            )
+        }
+        if (bill.discountPercent > 0.0) {
+            rightY += 40f
+            canvas.drawText("Discount (${Formatters.formatQty(bill.discountPercent)}%)", padX, rightY, subPaint)
+            canvas.drawText(
+                "-${Formatters.formatRs(bill.subtotal * bill.discountPercent / 100.0)}",
+                width - padX,
+                rightY,
+                rightBold
+            )
+        }
+        rightY += 28f
+        canvas.drawLine(padX, rightY, width - padX, rightY, inkRulePaint)
+        rightY += 50f
+        canvas.drawText("Grand Total", padX, rightY, totalPaint)
+        canvas.drawText(Formatters.formatRs(bill.grandTotal), width - padX, rightY, totalRight)
+
+        // Footer bar
+        canvas.drawLine(padX, footerLineY, width - padX, footerLineY, linePaint)
+        canvas.drawText("Digital Khata", padX, height - 48f, mutedPaint)
+        canvas.drawText(Formatters.formatDateTime(bill.timestamp), width - padX, height - 48f, rightMuted)
+
+        return bitmap
+    }
+
+    fun invoiceImageBytes(
+        business: BusinessEntity,
+        bill: BillEntity,
+        items: List<BillItemEntity>
+    ): ByteArray {
+        val bitmap = renderInvoiceBitmap(business, bill, items)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+
+    fun prepareInvoiceImageFile(
+        context: Context,
+        business: BusinessEntity,
+        bill: BillEntity,
+        items: List<BillItemEntity>
+    ): File {
+        val bytes = invoiceImageBytes(business, bill, items)
+        val file = File(sharedDir(context), "invoice_${bill.billNumber}.png")
+        file.writeBytes(bytes)
+        return file
+    }
+
+    fun sharePreparedFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
+        shareFile(context, file, mimeType, chooserTitle)
+    }
+
+    /**
+     * Saves the PNG invoice directly to Pictures/DigitalKhata on Android 10+ (zero permissions).
+     * Returns the saved path label on success, or null on Android 7-9 so caller launches CreateDocument.
+     */
+    fun saveInvoiceImageToGallery(
+        context: Context,
+        business: BusinessEntity,
+        bill: BillEntity,
+        items: List<BillItemEntity>
+    ): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val bytes = invoiceImageBytes(business, bill, items)
+        val fileName = "DigitalKhata_Invoice_${bill.billNumber}_${System.currentTimeMillis() % 10000}.png"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/DigitalKhata")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        return try {
+            resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            "Pictures/DigitalKhata/$fileName"
+        } catch (_: Exception) {
+            resolver.delete(uri, null, null)
+            null
+        }
+    }
+
+    fun writeBytesToUri(context: Context, uri: Uri, bytes: ByteArray): Boolean {
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun prepareBusinessCardFile(context: Context, business: BusinessEntity): File {
+        val bitmap = renderBusinessCardBitmap(context, business)
+        val file = File(sharedDir(context), "business_card_${business.id}.png")
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return file
+    }
+
+    fun shareBusinessCardImage(context: Context, business: BusinessEntity) {
+        val file = prepareBusinessCardFile(context, business)
+        shareFile(context, file, "image/png", "Share Business Card")
+    }
+
+    fun renderBusinessCardBitmap(context: Context, business: BusinessEntity): Bitmap {
+        val width = BusinessCardLayout.CARD_WIDTH.toInt()
+        val height = BusinessCardLayout.CARD_HEIGHT.toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val template = if (business.cardTemplate == 3 && business.cardBgPath.isNotBlank() && File(business.cardBgPath).exists()) {
+            3
+        } else {
+            business.cardTemplate.coerceIn(0, 2)
+        }
+        val destRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        if (template == 3) {
+            val customBg = decodeCardBackgroundBitmap(business.cardBgPath)
+            if (customBg != null) {
+                val targetAspect = width.toFloat() / height.toFloat()
+                val srcAspect = customBg.width.toFloat() / customBg.height.toFloat()
+                val srcRect = if (srcAspect > targetAspect) {
+                    val cropW = (customBg.height * targetAspect).toInt()
+                    val startX = ((customBg.width - cropW) / 2).coerceAtLeast(0)
+                    Rect(startX, 0, startX + cropW, customBg.height)
+                } else {
+                    val cropH = (customBg.width / targetAspect).toInt()
+                    val startY = ((customBg.height - cropH) / 2).coerceAtLeast(0)
+                    Rect(0, startY, customBg.width, startY + cropH)
+                }
+                canvas.drawBitmap(customBg, srcRect, destRect, filterPaint)
+                customBg.recycle()
+            } else {
+                canvas.drawColor(Color.parseColor("#1E293B"))
+            }
+            val scrimColor = if (business.cardLightText) {
+                Color.argb(72, 15, 23, 42)
+            } else {
+                Color.argb(76, 255, 255, 255)
+            }
+            canvas.drawRect(destRect, Paint().apply { color = scrimColor })
+        } else {
+            val resId = when (template) {
+                1 -> R.drawable.img_card_gold_wave
+                2 -> R.drawable.img_card_navy_geo
+                else -> R.drawable.img_card_mandala
+            }
+            val bg = BitmapFactory.decodeResource(context.resources, resId)
+            canvas.drawBitmap(bg, Rect(0, 0, bg.width, bg.height), destRect, filterPaint)
+            bg.recycle()
+        }
+
+        val isLightText = when (template) {
+            2 -> true
+            3 -> business.cardLightText
+            else -> false
+        }
+        val primaryColor = when (template) {
             1 -> Color.parseColor("#8C5A16")
             2 -> Color.parseColor("#F5D08A")
+            3 -> if (business.cardLightText) Color.WHITE else Color.parseColor("#111827")
             else -> Color.parseColor("#C83E1D")
         }
-        val textColor = if (isDark) Color.WHITE else Color.parseColor("#1F2937")
-        val subColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#64748B")
+        val textColor = if (isLightText) Color.WHITE else Color.parseColor("#1F2937")
+        val subColor = if (isLightText) Color.parseColor("#E2E8F0") else Color.parseColor("#475569")
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = primaryColor
@@ -419,18 +800,162 @@ object ShareAndPdfHelper {
             textAlign = Paint.Align.RIGHT
         }
 
-        val centerY = if (business.cardTemplate == 0) 355f else 285f
-        canvas.drawText(business.name, width / 2f, centerY, namePaint)
-        canvas.drawText(business.category.ifBlank { "Business" }, width / 2f, centerY + 42f, catPaint)
+        // Draw Business Name & Category centered at (hx, hy)
+        val hx = BusinessCardLayout.headerCenterX(business, template) * width
+        val hy = BusinessCardLayout.headerCenterY(business, template) * height
+        val nameFm = namePaint.fontMetrics
+        val catFm = catPaint.fontMetrics
+        val nameH = nameFm.descent - nameFm.ascent
+        val catH = catFm.descent - catFm.ascent
+        val headerGap = 8f
+        val totalHeaderH = nameH + headerGap + catH
+        val headerTop = hy - totalHeaderH / 2f
+        canvas.drawText(business.name, hx, headerTop - nameFm.ascent, namePaint)
+        canvas.drawText(
+            business.category.ifBlank { "Retailer / Business" },
+            hx,
+            headerTop + nameH + headerGap - catFm.ascent,
+            catPaint
+        )
 
-        canvas.drawText(business.ownerName.ifBlank { "Owner" }, 64f, height - 102f, ownerPaint)
-        canvas.drawText(business.phone.ifBlank { "Add phone number" }, 64f, height - 62f, infoPaint)
-        canvas.drawText(business.address.ifBlank { "" }, width - 64f, height - 62f, rightInfoPaint)
+        // Draw Contact Info (split default layout vs compact movable block)
+        val fy = BusinessCardLayout.footerCenterY(business) * height
+        val ownerLabel = business.ownerName.ifBlank { "Owner" }
+        val phoneLabel = business.phone.ifBlank { "Add phone number" }
+        val ownerFm = ownerPaint.fontMetrics
+        val infoFm = infoPaint.fontMetrics
+        val ownerH = ownerFm.descent - ownerFm.ascent
+        val infoH = infoFm.descent - infoFm.ascent
+        val lineGap = 6f
 
-        val file = File(sharedDir(context), "business_card_${business.id}.png")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        if (BusinessCardLayout.isSplitFooter(business)) {
+            val leftX = BusinessCardLayout.baseFooterLeft(template) * width
+            val rightX = BusinessCardLayout.BASE_FOOTER_RIGHT * width
+            val footerH = ownerH + lineGap + infoH
+            val footerTop = fy - footerH / 2f
+            val ownerBase = footerTop - ownerFm.ascent
+            val phoneBase = footerTop + ownerH + lineGap - infoFm.ascent
+            canvas.drawText(ownerLabel, leftX, ownerBase, ownerPaint)
+            canvas.drawText(phoneLabel, leftX, phoneBase, infoPaint)
+            if (business.address.isNotBlank()) {
+                canvas.drawText(business.address, rightX, phoneBase, rightInfoPaint)
+            }
+        } else {
+            val fxFrac = BusinessCardLayout.footerCenterX(business)
+            val fx = fxFrac * width
+            val align = when {
+                fxFrac < 0.36f -> Paint.Align.LEFT
+                fxFrac > 0.64f -> Paint.Align.RIGHT
+                else -> Paint.Align.CENTER
+            }
+            ownerPaint.textAlign = align
+            infoPaint.textAlign = align
+            val anchorX = when (align) {
+                Paint.Align.LEFT -> (fx - width * 0.16f).coerceAtLeast(44f)
+                Paint.Align.RIGHT -> (fx + width * 0.16f).coerceAtMost(width - 44f)
+                else -> fx
+            }
+            val hasAddress = business.address.isNotBlank()
+            val footerH = ownerH + lineGap + infoH + if (hasAddress) (lineGap + infoH) else 0f
+            val footerTop = fy - footerH / 2f
+            val ownerBase = footerTop - ownerFm.ascent
+            val phoneBase = footerTop + ownerH + lineGap - infoFm.ascent
+            canvas.drawText(ownerLabel, anchorX, ownerBase, ownerPaint)
+            canvas.drawText(phoneLabel, anchorX, phoneBase, infoPaint)
+            if (hasAddress) {
+                canvas.drawText(business.address, anchorX, phoneBase + lineGap + infoH, infoPaint)
+            }
+        }
 
-        shareFile(context, file, "image/png", "Share Business Card")
+        return bitmap
+    }
+
+    fun decodeCardBackgroundBitmap(path: String, maxDim: Int = 1440): Bitmap? {
+        if (path.isBlank()) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / sample > maxDim) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(path, opts)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCardBackgroundImage(context: Context, uri: Uri, businessId: Long, oldPath: String = ""): String? {
+        return try {
+            val dir = File(context.filesDir, "card_backgrounds")
+            if (!dir.exists()) dir.mkdirs()
+
+            // First read bounds to avoid loading huge bitmaps into memory
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / sample > 1600) sample *= 2
+
+            val decoded = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+
+            // Respect EXIF orientation on camera photos
+            val rotationDegrees = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val exif = android.media.ExifInterface(stream)
+                    when (exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                } ?: 0f
+            } catch (_: Exception) {
+                0f
+            }
+
+            val finalBitmap = if (rotationDegrees != 0f) {
+                val matrix = android.graphics.Matrix().apply { postRotate(rotationDegrees) }
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            val file = File(dir, "card_${businessId}_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(file).use { out ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            finalBitmap.recycle()
+
+            deleteCardBackgroundImage(context, oldPath)
+            file.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteCardBackgroundImage(context: Context, path: String) {
+        if (path.isBlank()) return
+        try {
+            val file = File(path)
+            val dir = File(context.filesDir, "card_backgrounds")
+            if (file.exists() && file.parentFile?.absolutePath == dir.absolutePath) {
+                file.delete()
+            }
+        } catch (_: Exception) {
+            // ignore cleanup errors
+        }
     }
 
     private fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
@@ -442,4 +967,38 @@ object ShareAndPdfHelper {
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
+}
+
+object BusinessCardLayout {
+    const val CARD_WIDTH = 1080f
+    const val CARD_HEIGHT = 620f
+    const val ASPECT_RATIO = CARD_WIDTH / CARD_HEIGHT
+    const val BASE_FOOTER_RIGHT = 0.94f
+    const val BASE_FOOTER_CENTER_Y = 0.875f
+
+    fun baseHeaderX(templateIndex: Int): Float = if (templateIndex == 1) 0.61f else 0.50f
+
+    fun baseHeaderY(templateIndex: Int): Float = when (templateIndex) {
+        0 -> 0.66f
+        1 -> 0.47f
+        2 -> 0.48f
+        else -> 0.44f
+    }
+
+    fun baseFooterLeft(templateIndex: Int): Float = if (templateIndex == 1) 0.29f else 0.06f
+
+    fun headerCenterX(business: BusinessEntity, templateIndex: Int): Float =
+        (baseHeaderX(templateIndex) + business.cardHeaderOffsetX).coerceIn(0.18f, 0.82f)
+
+    fun headerCenterY(business: BusinessEntity, templateIndex: Int): Float =
+        (baseHeaderY(templateIndex) + business.cardHeaderOffsetY).coerceIn(0.12f, 0.88f)
+
+    fun isSplitFooter(business: BusinessEntity): Boolean =
+        abs(business.cardFooterOffsetX) < 0.015f
+
+    fun footerCenterX(business: BusinessEntity): Float =
+        (0.50f + business.cardFooterOffsetX).coerceIn(0.18f, 0.82f)
+
+    fun footerCenterY(business: BusinessEntity): Float =
+        (BASE_FOOTER_CENTER_Y + business.cardFooterOffsetY).coerceIn(0.14f, 0.89f)
 }

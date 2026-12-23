@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContactPage
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Storefront
@@ -50,10 +52,13 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,12 +70,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.CashTxType
 import com.example.ui.components.KhataHeaderBrush
+import com.example.ui.screens.AddItemScreen
 import com.example.ui.screens.BillBookScreen
 import com.example.ui.screens.BillEditorScreen
 import com.example.ui.screens.BillPreviewScreen
@@ -87,10 +95,9 @@ import com.example.ui.screens.StaffBookScreen
 import com.example.ui.screens.StockBookScreen
 import com.example.ui.screens.StockDetailScreen
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.BrandPeachTint
 import com.example.ui.theme.DigitalKhataTheme
 import com.example.ui.theme.KhataGreenBright
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.viewmodel.DigitalKhataViewModel
 import com.example.viewmodel.Screen
@@ -101,16 +108,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DigitalKhataTheme {
-                DigitalKhataApp()
+            val vm: DigitalKhataViewModel = viewModel()
+            val isDarkMode by vm.isDarkMode.collectAsStateWithLifecycle()
+            DigitalKhataTheme(darkTheme = isDarkMode) {
+                DigitalKhataApp(viewModel = vm, isDarkMode = isDarkMode)
             }
         }
     }
 }
 
 @Composable
-fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
+fun DigitalKhataApp(
+    viewModel: DigitalKhataViewModel = viewModel(),
+    isDarkMode: Boolean = false
+) {
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val hasOrangeHeader = currentScreen !is Screen.Home
+    DisposableEffect(isDarkMode, hasOrangeHeader) {
+        val window = (view.context as? ComponentActivity)?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = if (hasOrangeHeader) false else !isDarkMode
+            controller.isAppearanceLightNavigationBars = !isDarkMode
+        }
+        onDispose {}
+    }
     val businesses by viewModel.businesses.collectAsStateWithLifecycle()
     val activeBusiness by viewModel.activeBusiness.collectAsStateWithLifecycle()
     val partiesWithBalance by viewModel.partiesWithBalance.collectAsStateWithLifecycle()
@@ -119,6 +142,8 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
     val cashEntries by viewModel.cashEntries.collectAsStateWithLifecycle()
     val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
     val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
+    val customUnits by viewModel.customUnits.collectAsStateWithLifecycle()
+    val pendingYouGavePartyId by viewModel.pendingYouGavePartyId.collectAsStateWithLifecycle()
     val bills by viewModel.bills.collectAsStateWithLifecycle()
     val staffList by viewModel.staffList.collectAsStateWithLifecycle()
     val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
@@ -228,6 +253,36 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                     scope.launch { drawerState.close() }
                     viewModel.navigate(Screen.RecycleBin)
                 }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.khataColors.divider)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp)
+                        .clickable { viewModel.toggleDarkMode() }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                        contentDescription = "Dark mode",
+                        tint = if (isDarkMode) BrandOrange else MaterialTheme.khataColors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Dark Mode",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = isDarkMode,
+                        onCheckedChange = { viewModel.toggleDarkMode() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = BrandOrange
+                        )
+                    )
+                }
             }
         }
     ) {
@@ -253,6 +308,8 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                             monthSales = monthSales,
                             monthExpense = monthExpense,
                             recycleCount = recycleItems.size,
+                            isDarkMode = isDarkMode,
+                            onToggleDarkMode = viewModel::toggleDarkMode,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenBusinessSwitcher = { showBusinessSwitcher = true },
                             onNavigate = viewModel::navigate
@@ -274,8 +331,28 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                             PartyDetailScreen(
                                 party = party,
                                 activeBusiness = activeBusiness,
+                                stockItems = stockItems,
+                                bills = bills,
+                                reopenYouGaveSheet = pendingYouGavePartyId == screen.partyId,
+                                onConsumedReopenSheet = viewModel::consumePendingYouGaveParty,
                                 transactionsFlow = viewModel.transactionsForParty(screen.partyId),
                                 onBack = viewModel::popBack,
+                                onOpenBill = { billId -> viewModel.navigate(Screen.BillPreview(billId)) },
+                                onCreateNewItem = {
+                                    viewModel.navigate(Screen.AddItem(itemId = null, returnToYouGavePartyId = screen.partyId))
+                                },
+                                onAddItemizedSale = { customerName, total, note, deductions, deduct, billItems, createBill ->
+                                    viewModel.addItemizedGaveTransaction(
+                                        partyId = screen.partyId,
+                                        customerName = customerName,
+                                        totalAmount = total,
+                                        note = note,
+                                        deductions = deductions,
+                                        deductFromStock = deduct,
+                                        billItems = billItems,
+                                        createBill = createBill
+                                    )
+                                },
                                 onAddTransaction = { amt, type, note ->
                                     viewModel.addPartyTransaction(screen.partyId, amt, type, note)
                                 },
@@ -299,7 +376,7 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                             movements = stockMovements,
                             onBack = viewModel::popBack,
                             onItemClick = { id -> viewModel.navigate(Screen.StockDetail(id)) },
-                            onAddItem = viewModel::addStockItem
+                            onAddItemClick = { viewModel.navigate(Screen.AddItem(itemId = null)) }
                         )
                         is Screen.StockDetail -> {
                             val item = stockItems.firstOrNull { it.id == screen.itemId }
@@ -307,9 +384,49 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                                 item = item,
                                 movementsFlow = viewModel.movementsForStockItem(screen.itemId),
                                 onBack = viewModel::popBack,
+                                onEditClick = { id -> viewModel.navigate(Screen.AddItem(itemId = id)) },
                                 onRecordMovement = viewModel::recordStockMovement,
-                                onUpdateItem = viewModel::updateStockItem,
                                 onDeleteItem = viewModel::deleteStockItem
+                            )
+                        }
+                        is Screen.AddItem -> {
+                            val existing = screen.itemId?.let { id -> stockItems.firstOrNull { it.id == id } }
+                            AddItemScreen(
+                                existingItem = existing,
+                                customUnits = customUnits,
+                                onAddCustomUnit = viewModel::addCustomUnit,
+                                onBack = viewModel::popBack,
+                                onSave = { name, category, unit, salePrice, barcode, purchasePrice, lowStock, openingQty, photoPath ->
+                                    if (existing == null) {
+                                        viewModel.addStockItem(
+                                            name = name,
+                                            unit = unit,
+                                            qty = openingQty,
+                                            purchasePrice = purchasePrice,
+                                            salePrice = salePrice,
+                                            lowStock = lowStock,
+                                            category = category,
+                                            barcode = barcode,
+                                            photoPath = photoPath,
+                                            reopenYouGavePartyId = screen.returnToYouGavePartyId
+                                        )
+                                    } else {
+                                        viewModel.updateStockItem(
+                                            existing.copy(
+                                                name = name,
+                                                category = category,
+                                                unit = unit,
+                                                salePrice = salePrice,
+                                                barcode = barcode,
+                                                purchasePrice = purchasePrice,
+                                                lowStockThreshold = lowStock,
+                                                quantity = openingQty,
+                                                photoPath = photoPath
+                                            ),
+                                            popAfterSave = true
+                                        )
+                                    }
+                                }
                             )
                         }
                         is Screen.BillBook -> BillBookScreen(
@@ -337,8 +454,8 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                                 itemsFlow = viewModel.itemsForBill(screen.billId),
                                 onBack = viewModel::popBack,
                                 onEdit = { id -> viewModel.navigate(Screen.BillEditor(id)) },
-                                onColorChange = viewModel::updateBillColor,
-                                onDelete = viewModel::deleteBill
+                                onDelete = viewModel::deleteBill,
+                                onShowMessage = viewModel::showMessage
                             )
                         }
                         is Screen.StaffBook -> StaffBookScreen(
@@ -402,7 +519,7 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) BrandPeachTint else Color.Transparent)
+                                .background(if (active) MaterialTheme.khataColors.peachTint else Color.Transparent)
                                 .clickable {
                                     viewModel.switchBusiness(biz.id)
                                     showBusinessSwitcher = false
@@ -414,7 +531,7 @@ fun DigitalKhataApp(viewModel: DigitalKhataViewModel = viewModel()) {
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(biz.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                Text(biz.category, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(biz.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                             }
                             if (active) {
                                 Icon(Icons.Filled.CheckCircle, contentDescription = "Active", tint = KhataGreenBright)
@@ -476,7 +593,7 @@ private fun DrawerNavRow(
         selected = selected,
         onClick = onClick,
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = BrandPeachTint,
+            selectedContainerColor = MaterialTheme.khataColors.peachTint,
             selectedIconColor = BrandOrange,
             selectedTextColor = BrandOrange
         ),

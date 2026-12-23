@@ -68,15 +68,12 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.BrandOrangeBright
 import com.example.ui.theme.BrandOrangeDeep
-import com.example.ui.theme.BrandPeachTint
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataAmber
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataGreenDark
 import com.example.ui.theme.KhataRed
 import com.example.ui.theme.KhataRedDark
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 
 val KhataHeaderBrush = Brush.verticalGradient(
@@ -217,7 +214,7 @@ private fun QuickBookTile(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(BrandPeachTint),
+                    .background(MaterialTheme.khataColors.peachTint),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -266,7 +263,7 @@ fun SearchFilterPdfRow(
                 .height(48.dp),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, DividerLight)
+            border = BorderStroke(1.dp, MaterialTheme.khataColors.divider)
         ) {
             Row(
                 modifier = Modifier
@@ -277,7 +274,7 @@ fun SearchFilterPdfRow(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = "Search",
-                    tint = TextMuted,
+                    tint = MaterialTheme.khataColors.textMuted,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -286,7 +283,7 @@ fun SearchFilterPdfRow(
                         Text(
                             text = placeholder,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextMuted,
+                            color = MaterialTheme.khataColors.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -451,7 +448,7 @@ fun KhataPillFab(
 fun InitialAvatar(
     name: String,
     modifier: Modifier = Modifier,
-    bgColor: Color = Color(0xFFF3ECE8),
+    bgColor: Color = MaterialTheme.khataColors.avatarWarm,
     textColor: Color = KhataRed,
     size: Dp = 44.dp
 ) {
@@ -492,7 +489,7 @@ fun EmptyStateView(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(BrandPeachTint),
+                .background(MaterialTheme.khataColors.peachTint),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -513,7 +510,7 @@ fun EmptyStateView(
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
+            color = MaterialTheme.khataColors.textSecondary,
             textAlign = TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {

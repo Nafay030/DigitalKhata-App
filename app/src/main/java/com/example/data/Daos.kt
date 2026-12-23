@@ -144,6 +144,12 @@ interface StockDao {
 
     @Query("DELETE FROM stock_movements WHERE itemId = :itemId")
     suspend fun deleteMovementsForItem(itemId: Long)
+
+    @Query("SELECT * FROM custom_units WHERE businessId = :businessId ORDER BY createdAt ASC")
+    fun getCustomUnits(businessId: Long): Flow<List<CustomUnitEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomUnit(unit: CustomUnitEntity): Long
 }
 
 @Dao

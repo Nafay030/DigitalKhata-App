@@ -70,12 +70,10 @@ import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataAmber
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 import kotlinx.coroutines.flow.Flow
@@ -87,7 +85,7 @@ fun StockBookScreen(
     movements: List<StockMovementEntity>,
     onBack: () -> Unit,
     onItemClick: (Long) -> Unit,
-    onAddItem: (name: String, unit: String, qty: Double, purchasePrice: Double, salePrice: Double, lowStock: Double) -> Unit
+    onAddItemClick: () -> Unit
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
@@ -95,7 +93,6 @@ fun StockBookScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = All Items, 1 = Low Stock
     var searchQuery by remember { mutableStateOf("") }
     var sortHighFirst by remember { mutableStateOf(false) }
-    var showAddDialog by remember { mutableStateOf(false) }
     var showValuationDialog by remember { mutableStateOf(false) }
 
     val baseItems = remember(items, selectedTab) {
@@ -168,7 +165,7 @@ fun StockBookScreen(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f)
                     )
-                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(DividerLight))
+                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(MaterialTheme.khataColors.divider))
                     Spacer(modifier = Modifier.width(12.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -296,10 +293,9 @@ fun StockBookScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            InitialAvatar(
+                            ItemThumbnail(
                                 name = item.name,
-                                bgColor = MaterialTheme.colorScheme.surfaceVariant,
-                                textColor = TextSecondary,
+                                photoPath = item.photoPath,
                                 size = 44.dp
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -311,9 +307,12 @@ fun StockBookScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    Formatters.formatDateTime(item.updatedAt),
+                                    buildString {
+                                        if (item.category.isNotBlank()) append("${item.category} · ")
+                                        append(Formatters.formatDateTime(item.updatedAt))
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted
+                                    color = MaterialTheme.khataColors.textMuted
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -321,10 +320,10 @@ fun StockBookScreen(
                                     Formatters.formatQty(item.quantity),
                                     style = MaterialTheme.typography.titleMedium.copy(color = qtyColor, fontWeight = FontWeight.Bold)
                                 )
-                                Text(item.unit, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(item.unit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                             }
                         }
-                        HorizontalDivider(color = DividerLight, modifier = Modifier.padding(start = 72.dp, end = 16.dp))
+                        HorizontalDivider(color = MaterialTheme.khataColors.divider, modifier = Modifier.padding(start = 72.dp, end = 16.dp))
                     }
                 }
             }
@@ -333,23 +332,12 @@ fun StockBookScreen(
         KhataPillFab(
             text = "ADD ITEM",
             icon = Icons.Filled.AddBox,
-            onClick = { showAddDialog = true },
+            onClick = onAddItemClick,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(end = 16.dp, bottom = 16.dp),
             tag = "add_stock_item_fab"
-        )
-    }
-
-    if (showAddDialog) {
-        StockItemFormDialog(
-            title = "Add Stock Item",
-            onDismiss = { showAddDialog = false },
-            onSave = { name, unit, qty, pPrice, sPrice, low ->
-                showAddDialog = false
-                onAddItem(name, unit, qty, pPrice, sPrice, low)
-            }
         )
     }
 
@@ -377,8 +365,8 @@ fun StockDetailScreen(
     item: StockItemEntity?,
     movementsFlow: Flow<List<StockMovementEntity>>,
     onBack: () -> Unit,
+    onEditClick: (Long) -> Unit,
     onRecordMovement: (StockItemEntity, String, Double, Double, String) -> Unit,
-    onUpdateItem: (StockItemEntity) -> Unit,
     onDeleteItem: (Long) -> Unit
 ) {
     BackHandler { onBack() }
@@ -392,7 +380,6 @@ fun StockDetailScreen(
 
     val movements by movementsFlow.collectAsState(initial = emptyList())
     var moveDialogType by remember { mutableStateOf<String?>(null) }
-    var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -400,7 +387,7 @@ fun StockDetailScreen(
             title = item.name,
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showEditDialog = true }) {
+                IconButton(onClick = { onEditClick(item.id) }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit item", tint = Color.White)
                 }
                 IconButton(onClick = { showDeleteConfirm = true }) {
@@ -415,7 +402,7 @@ fun StockDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Available Stock", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("Available Stock", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                     Text(
                         "${Formatters.formatQty(item.quantity)} ${item.unit}",
                         style = MaterialTheme.typography.headlineSmall.copy(
@@ -425,7 +412,7 @@ fun StockDetailScreen(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Purchase: ${Formatters.formatRs(item.purchasePrice)}", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    Text("Purchase: ${Formatters.formatRs(item.purchasePrice)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
                     Text("Sale: ${Formatters.formatRs(item.salePrice)}", style = MaterialTheme.typography.labelMedium.copy(color = BrandOrange, fontWeight = FontWeight.SemiBold))
                 }
             }
@@ -433,7 +420,7 @@ fun StockDetailScreen(
 
         Text(
             "STOCK MOVEMENTS",
-            style = MaterialTheme.typography.labelMedium.copy(color = TextMuted, fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.padding(horizontal = 16.dp).offset(y = (-12).dp)
         )
 
@@ -457,7 +444,7 @@ fun StockDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(mv.note.ifBlank { if (isIn) "Stock IN" else "Stock OUT" }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                            Text(Formatters.formatDateTime(mv.timestamp), style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            Text(Formatters.formatDateTime(mv.timestamp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textMuted)
                         }
                         Text(
                             text = "${if (isIn) "+" else "-"}${Formatters.formatQty(mv.quantity)}",
@@ -467,7 +454,7 @@ fun StockDetailScreen(
                             )
                         )
                     }
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = MaterialTheme.khataColors.divider)
                 }
             }
         }
@@ -522,18 +509,6 @@ fun StockDetailScreen(
         )
     }
 
-    if (showEditDialog) {
-        StockItemFormDialog(
-            title = "Edit Stock Item",
-            existing = item,
-            onDismiss = { showEditDialog = false },
-            onSave = { name, unit, qty, pPrice, sPrice, low ->
-                onUpdateItem(item.copy(name = name, unit = unit, quantity = qty, purchasePrice = pPrice, salePrice = sPrice, lowStockThreshold = low))
-                showEditDialog = false
-            }
-        )
-    }
-
     if (showDeleteConfirm) {
         ConfirmDeleteDialog(
             title = "Move Item to Bin?",
@@ -545,57 +520,4 @@ fun StockDetailScreen(
             }
         )
     }
-}
-
-@Composable
-private fun StockItemFormDialog(
-    title: String,
-    existing: StockItemEntity? = null,
-    onDismiss: () -> Unit,
-    onSave: (String, String, Double, Double, Double, Double) -> Unit
-) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var unit by remember { mutableStateOf(existing?.unit ?: "Pieces (pcs)") }
-    var qty by remember { mutableStateOf(existing?.let { Formatters.formatQty(it.quantity).replace(",", "") } ?: "") }
-    var purchase by remember { mutableStateOf(existing?.let { Formatters.formatAmount(it.purchasePrice).replace(",", "") } ?: "") }
-    var sale by remember { mutableStateOf(existing?.let { Formatters.formatAmount(it.salePrice).replace(",", "") } ?: "") }
-    var lowStock by remember { mutableStateOf(existing?.let { Formatters.formatQty(it.lowStockThreshold).replace(",", "") } ?: "5") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Item Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("stock_name_input"))
-                OutlinedTextField(value = unit, onValueChange = { unit = it }, label = { Text("Unit (e.g. Pieces (pcs), Bottles)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = qty, onValueChange = { qty = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Qty") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = lowStock, onValueChange = { lowStock = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Low Alert") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = purchase, onValueChange = { purchase = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Buy Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = sale, onValueChange = { sale = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Sale Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onSave(
-                            name.trim(),
-                            unit.trim().ifBlank { "Pieces (pcs)" },
-                            qty.toDoubleOrNull() ?: 0.0,
-                            purchase.toDoubleOrNull() ?: 0.0,
-                            sale.toDoubleOrNull() ?: 0.0,
-                            lowStock.toDoubleOrNull() ?: 5.0
-                        )
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
-                modifier = Modifier.testTag("save_stock_button")
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
 }

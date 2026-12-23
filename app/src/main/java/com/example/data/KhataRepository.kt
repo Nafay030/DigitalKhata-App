@@ -148,6 +148,82 @@ class KhataRepository(private val db: AppDatabase) {
         stockDao.deleteForever(id)
     }
 
+    fun getCustomUnits(businessId: Long): Flow<List<CustomUnitEntity>> = stockDao.getCustomUnits(businessId)
+    suspend fun addCustomUnit(businessId: Long, label: String): Long =
+        stockDao.insertCustomUnit(CustomUnitEntity(businessId = businessId, label = label.trim()))
+
+    suspend fun recordItemizedGaveTransaction(
+        businessId: Long,
+        partyId: Long,
+        customerName: String,
+        totalAmount: Double,
+        note: String,
+        deductions: List<Triple<StockItemEntity, Double, Double>>, // item, qty sold, unit rate used
+        deductFromStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean,
+        timestamp: Long = System.currentTimeMillis()
+    ): Long? {
+        val createdBill = if (createBill && billItems.isNotEmpty() && totalAmount > 0.0) {
+            val nextNum = billDao.getMaxBillNumber(businessId) + 1
+            val id = billDao.insertBill(
+                BillEntity(
+                    businessId = businessId,
+                    billNumber = nextNum,
+                    partyId = partyId,
+                    customerName = customerName.trim(),
+                    subtotal = totalAmount,
+                    taxPercent = 0.0,
+                    discountPercent = 0.0,
+                    grandTotal = totalAmount,
+                    paymentMode = BillPaymentMode.CREDIT,
+                    notes = "",
+                    terms = "",
+                    colorIndex = 0,
+                    timestamp = timestamp
+                )
+            )
+            billDao.insertBillItems(billItems.map { it.copy(id = 0, billId = id) })
+            id to nextNum
+        } else null
+
+        val ledgerNote = note.trim()
+
+        partyDao.insertTransaction(
+            PartyTransactionEntity(
+                businessId = businessId,
+                partyId = partyId,
+                amount = totalAmount,
+                type = PartyTxType.GAVE,
+                note = ledgerNote,
+                timestamp = timestamp
+            )
+        )
+        partyDao.touch(partyId, timestamp)
+
+        if (deductFromStock) {
+            val moveNote = "Sold via You Gave"
+            deductions.forEach { (item, qty, unitRate) ->
+                if (qty > 0) {
+                    val updatedQty = (item.quantity - qty).coerceAtLeast(0.0)
+                    stockDao.updateItem(item.copy(quantity = updatedQty, updatedAt = timestamp))
+                    stockDao.insertMovement(
+                        StockMovementEntity(
+                            businessId = businessId,
+                            itemId = item.id,
+                            type = StockMoveType.OUT,
+                            quantity = qty,
+                            unitPrice = unitRate,
+                            note = moveNote,
+                            timestamp = timestamp
+                        )
+                    )
+                }
+            }
+        }
+        return createdBill?.first
+    }
+
     // Bill Book
     fun getBills(businessId: Long): Flow<List<BillEntity>> = billDao.getBills(businessId)
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>> = billDao.getDeletedBills(businessId)

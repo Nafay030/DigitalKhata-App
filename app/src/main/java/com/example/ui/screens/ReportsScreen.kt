@@ -56,7 +56,7 @@ import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataNavy
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 import com.example.viewmodel.PartyWithBalance
@@ -97,12 +97,12 @@ fun ReportsScreen(
             Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(Formatters.formatRs(netProfit), style = MaterialTheme.typography.titleLarge.copy(color = if (netProfit >= 0) KhataGreen else KhataRed, fontWeight = FontWeight.Bold))
-                    Text("Sales - Expenses", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("Sales - Expenses", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                 }
                 Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(Formatters.formatRs(cashHand + totalBank), style = MaterialTheme.typography.titleLarge.copy(color = BrandOrange, fontWeight = FontWeight.Bold))
-                    Text("Liquid Cash + Bank", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("Liquid Cash + Bank", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                 }
             }
         }
@@ -202,7 +202,7 @@ fun ReportsScreen(
                     title = "Staff Payroll Report",
                     metrics = "${staffList.size} staff  ·  Monthly Payroll: ${Formatters.formatRs(totalPayroll)}",
                     icon = Icons.Filled.Badge,
-                    tint = KhataNavy,
+                    tint = if (MaterialTheme.khataColors.isDark) Color(0xFF94A3B8) else KhataNavy,
                     onExport = {
                         ShareAndPdfHelper.shareTablePdf(
                             context, "staff_payroll_report", bizName, "Staff & Payroll Report",
@@ -248,7 +248,7 @@ private fun ReportPdfCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                Text(metrics, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(metrics, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
             }
             Icon(Icons.Filled.PictureAsPdf, contentDescription = "Export PDF", tint = KhataRed, modifier = Modifier.size(24.dp))
         }

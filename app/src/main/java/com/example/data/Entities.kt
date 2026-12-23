@@ -44,7 +44,13 @@ data class BusinessEntity(
     val phone: String = "",
     val address: String = "",
     val category: String = "Retailer",
-    val cardTemplate: Int = 0, // 0 = Mandala, 1 = Gold Wave, 2 = Navy Geo
+    val cardTemplate: Int = 0, // 0 = Mandala, 1 = Gold Wave, 2 = Navy Geo, 3 = Custom Background
+    val cardBgPath: String = "",
+    val cardHeaderOffsetX: Float = 0f,
+    val cardHeaderOffsetY: Float = 0f,
+    val cardFooterOffsetX: Float = 0f,
+    val cardFooterOffsetY: Float = 0f,
+    val cardLightText: Boolean = true,
     val isActive: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -98,10 +104,42 @@ data class StockItemEntity(
     val purchasePrice: Double = 0.0,
     val salePrice: Double = 0.0,
     val lowStockThreshold: Double = 5.0,
+    val category: String = "",
+    val barcode: String = "",
+    val photoPath: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null
 )
+
+@Entity(tableName = "custom_units")
+data class CustomUnitEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val businessId: Long,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+object StockDefaults {
+    val units = listOf(
+        "Pieces (pcs)", "Bags (bags)", "Bundle (bdl)",
+        "Kilogram (kg)", "Gram (gm)", "Milligram (mg)",
+        "Litre (ltr)", "Meter (m)", "Tola (tola)",
+        "Foot (ft)", "Box (box)", "Packet (pkt)",
+        "Carton (ctn)", "Dozen (dzn)", "Rim (rim)",
+        "Bottles (btl)", "Pound (lbs)", "Roll (roll)",
+        "Gallon (gln)", "Quarter (qtr)", "Can (can)",
+        "Than (than)", "Mann (mann)", "Ton (ton)",
+        "Crate (crt)", "Yards (yd)", "Hours (hrs)",
+        "Quintal (qtl)"
+    )
+
+    val categories = listOf(
+        "General", "Groceries", "Electronics", "Clothing",
+        "Beverages", "Cosmetics", "Hardware", "Medicines",
+        "Stationery", "Spare Parts", "Dairy", "Bakery", "Other"
+    )
+}
 
 @Entity(tableName = "stock_movements")
 data class StockMovementEntity(

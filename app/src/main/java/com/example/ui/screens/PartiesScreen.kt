@@ -71,11 +71,9 @@ import com.example.ui.components.QuickBooksStrip
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.BrandTabAmber
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 import com.example.viewmodel.PartyWithBalance
@@ -318,14 +316,14 @@ fun PartiesScreen(
                             Text(
                                 text = if (isBanksTab) "Total in for ${Formatters.formatMonthName().take(3)}" else "You'll Give",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = MaterialTheme.khataColors.textSecondary
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
                                 .height(38.dp)
-                                .background(DividerLight)
+                                .background(MaterialTheme.khataColors.divider)
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -341,7 +339,7 @@ fun PartiesScreen(
                             Text(
                                 text = if (isBanksTab) "Bank Balance" else "You'll Get",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = MaterialTheme.khataColors.textSecondary
                             )
                         }
                         Icon(
@@ -431,7 +429,7 @@ fun PartiesScreen(
                             }
                         )
                         HorizontalDivider(
-                            color = DividerLight,
+                            color = MaterialTheme.khataColors.divider,
                             modifier = Modifier.padding(start = 74.dp, end = 16.dp)
                         )
                     }
@@ -527,7 +525,7 @@ private fun PartyListRow(
         isBank -> if (item.bankBalance >= 0) KhataGreen else KhataRed
         item.ledgerNet > 0 -> KhataRed
         item.ledgerNet < 0 -> KhataGreen
-        else -> TextSecondary
+        else -> MaterialTheme.khataColors.textSecondary
     }
     val subStatus = when {
         isBank -> "Balance"
@@ -547,8 +545,8 @@ private fun PartyListRow(
     ) {
         InitialAvatar(
             name = item.party.name,
-            bgColor = if (isBank) Color(0xFFEAF3FB) else Color(0xFFF4EFEA),
-            textColor = if (isBank) Color(0xFF1565C0) else KhataRed,
+            bgColor = if (isBank) MaterialTheme.khataColors.avatarCool else MaterialTheme.khataColors.avatarWarm,
+            textColor = if (isBank) Color(0xFF42A5F5) else KhataRed,
             size = 46.dp
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -568,7 +566,7 @@ private fun PartyListRow(
             Text(
                 text = Formatters.formatRelativeDateTime(item.lastTxTime),
                 style = MaterialTheme.typography.bodySmall,
-                color = TextMuted
+                color = MaterialTheme.khataColors.textMuted
             )
         }
         Column(horizontalAlignment = Alignment.End) {
@@ -602,7 +600,7 @@ private fun PartyListRow(
                 Text(
                     text = subStatus,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = MaterialTheme.khataColors.textSecondary
                 )
             }
         }
@@ -655,7 +653,7 @@ fun AddPartyDialog(
                                 Text(
                                     label,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (active) Color.White else TextSecondary,
+                                        color = if (active) Color.White else MaterialTheme.khataColors.textSecondary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 )

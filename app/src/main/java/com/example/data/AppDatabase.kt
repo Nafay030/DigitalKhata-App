@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -13,6 +15,7 @@ import androidx.room.RoomDatabase
         CashEntryEntity::class,
         StockItemEntity::class,
         StockMovementEntity::class,
+        CustomUnitEntity::class,
         BillEntity::class,
         BillItemEntity::class,
         StaffEntity::class,
@@ -20,7 +23,7 @@ import androidx.room.RoomDatabase
         SalaryPaymentEntity::class,
         ExpenseEntity::class
     ],
-    version = 1,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,13 +39,45 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stock_items ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stock_items ADD COLUMN barcode TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stock_items ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_units (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        businessId INTEGER NOT NULL,
+                        label TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardBgPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardHeaderOffsetX REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardHeaderOffsetY REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardFooterOffsetX REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardFooterOffsetY REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE businesses ADD COLUMN cardLightText INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "digital_khata_offline.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

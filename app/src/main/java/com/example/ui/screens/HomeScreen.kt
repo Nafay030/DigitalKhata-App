@@ -29,10 +29,12 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.ContactPage
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Payments
@@ -70,12 +72,10 @@ import com.example.data.PartyType
 import com.example.data.StockItemEntity
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.BrandOrangeDeep
-import com.example.ui.theme.BrandPeachSoft
 import com.example.ui.theme.KhataAmber
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.viewmodel.PartyWithBalance
 import com.example.viewmodel.Screen
@@ -89,6 +89,8 @@ fun HomeScreen(
     monthSales: Double,
     monthExpense: Double,
     recycleCount: Int,
+    isDarkMode: Boolean,
+    onToggleDarkMode: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
     onNavigate: (Screen) -> Unit
@@ -159,41 +161,63 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Filled.KeyboardArrowDown,
                             contentDescription = "Switch business",
-                            tint = TextSecondary,
+                            tint = MaterialTheme.khataColors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                Box {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         modifier = Modifier
                             .size(48.dp)
                             .shadow(2.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.05f))
                             .clip(CircleShape)
-                            .clickable { showAlertsDialog = true }
-                            .testTag("home_alerts_button"),
+                            .clickable(onClick = onToggleDarkMode)
+                            .testTag("home_theme_toggle"),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Filled.Notifications,
-                                contentDescription = "Reminders and alerts",
-                                tint = KhataAmber,
-                                modifier = Modifier.size(23.dp)
+                                imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                contentDescription = if (isDarkMode) "Switch to light mode" else "Switch to dark mode",
+                                tint = BrandOrange,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
-                    if (alertCount > 0) {
-                        Box(
+
+                    Box {
+                        Surface(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 6.dp, end = 6.dp)
-                                .size(10.dp)
+                                .size(48.dp)
+                                .shadow(2.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.05f))
                                 .clip(CircleShape)
-                                .background(KhataRed)
-                        )
+                                .clickable { showAlertsDialog = true }
+                                .testTag("home_alerts_button"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Notifications,
+                                    contentDescription = "Reminders and alerts",
+                                    tint = KhataAmber,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                        }
+                        if (alertCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(KhataRed)
+                            )
+                        }
                     }
                 }
             }
@@ -278,7 +302,7 @@ fun HomeScreen(
             Text(
                 text = "KHATA",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = TextMuted,
+                    color = MaterialTheme.khataColors.textMuted,
                     letterSpacing = 1.4.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
@@ -385,7 +409,7 @@ fun HomeScreen(
             Text(
                 text = "BUSINESS TOOLS",
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = TextMuted,
+                    color = MaterialTheme.khataColors.textMuted,
                     letterSpacing = 1.4.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
@@ -460,7 +484,7 @@ fun HomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pendingParties.isEmpty() && lowStockItems.isEmpty()) {
-                        Text("You're all caught up! No pending customer dues or low stock items.", color = TextSecondary)
+                        Text("You're all caught up! No pending customer dues or low stock items.", color = MaterialTheme.khataColors.textSecondary)
                     } else {
                         if (pendingParties.isNotEmpty()) {
                             Text(
@@ -518,7 +542,7 @@ private fun KhataGridTile(
             .clickable(onClick = onClick)
             .testTag(tag),
         shape = RoundedCornerShape(16.dp),
-        color = BrandPeachSoft
+        color = MaterialTheme.khataColors.peachSoft
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -563,7 +587,7 @@ private fun SnapshotStat(label: String, value: String, color: Color, modifier: M
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary
+            color = MaterialTheme.khataColors.textSecondary
         )
     }
 }
@@ -678,12 +702,12 @@ private fun CompactToolRow(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = TextMuted
+                tint = MaterialTheme.khataColors.textMuted
             )
         }
     }

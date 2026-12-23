@@ -48,12 +48,9 @@ import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.BrandPeachTint
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.viewmodel.RecycleItem
 import com.example.viewmodel.RecycleItemType
@@ -86,11 +83,11 @@ fun RecycleBinScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (active) BrandOrange else MaterialTheme.colorScheme.surface,
-                    border = if (active) null else BorderStroke(1.dp, DividerLight),
+                    border = if (active) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                     modifier = Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).clickable { selectedType = null }
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("All (${items.size})", style = MaterialTheme.typography.labelMedium.copy(color = if (active) Color.White else TextSecondary, fontWeight = FontWeight.SemiBold))
+                        Text("All (${items.size})", style = MaterialTheme.typography.labelMedium.copy(color = if (active) Color.White else MaterialTheme.khataColors.textSecondary, fontWeight = FontWeight.SemiBold))
                     }
                 }
             }
@@ -101,11 +98,11 @@ fun RecycleBinScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (active) BrandOrange else MaterialTheme.colorScheme.surface,
-                        border = if (active) null else BorderStroke(1.dp, DividerLight),
+                        border = if (active) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                         modifier = Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).clickable { selectedType = type }
                     ) {
                         Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Text("${type.label} ($count)", style = MaterialTheme.typography.labelMedium.copy(color = if (active) Color.White else TextSecondary, fontWeight = FontWeight.SemiBold))
+                            Text("${type.label} ($count)", style = MaterialTheme.typography.labelMedium.copy(color = if (active) Color.White else MaterialTheme.khataColors.textSecondary, fontWeight = FontWeight.SemiBold))
                         }
                     }
                 }
@@ -138,7 +135,7 @@ fun RecycleBinScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = BrandPeachTint) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.khataColors.peachTint) {
                                     Text(
                                         item.type.label,
                                         style = MaterialTheme.typography.labelSmall.copy(color = BrandOrange, fontWeight = FontWeight.Bold),
@@ -148,13 +145,13 @@ fun RecycleBinScreen(
                                 Text(
                                     "Deleted ${Formatters.formatDateOnly(item.deletedAt)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
+                                    color = MaterialTheme.khataColors.textMuted
                                 )
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                                 }
                                 if (item.amountText.isNotBlank()) {
                                     Text(item.amountText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))

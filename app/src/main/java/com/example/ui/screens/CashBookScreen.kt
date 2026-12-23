@@ -52,11 +52,9 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 
@@ -125,10 +123,10 @@ fun CashBookScreen(
                     Text(
                         text = "Cash in Hand",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = MaterialTheme.khataColors.textSecondary
                     )
                 }
-                Box(modifier = Modifier.width(1.dp).height(36.dp).background(DividerLight))
+                Box(modifier = Modifier.width(1.dp).height(36.dp).background(MaterialTheme.khataColors.divider))
                 Column(
                     modifier = Modifier.weight(1.1f),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -145,10 +143,10 @@ fun CashBookScreen(
                     Text(
                         text = "Today Balance",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = MaterialTheme.khataColors.textSecondary
                     )
                 }
-                Box(modifier = Modifier.width(1.dp).height(36.dp).background(DividerLight))
+                Box(modifier = Modifier.width(1.dp).height(36.dp).background(MaterialTheme.khataColors.divider))
                 Column(
                     modifier = Modifier
                         .weight(0.75f)
@@ -231,14 +229,14 @@ fun CashBookScreen(
                                 Text(
                                     text = "${dayEntries.size} ${if (dayEntries.size == 1) "Entry" else "Entries"}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
+                                    color = MaterialTheme.khataColors.textSecondary
                                 )
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                Text("Out", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                                Text("Out", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
                                 Text(
                                     Formatters.formatRs(dayOut),
                                     style = MaterialTheme.typography.labelMedium.copy(color = KhataRed, fontWeight = FontWeight.Bold)
@@ -248,7 +246,7 @@ fun CashBookScreen(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                Text("In", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                                Text("In", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
                                 Text(
                                     Formatters.formatRs(dayIn),
                                     style = MaterialTheme.typography.labelMedium.copy(color = KhataGreen, fontWeight = FontWeight.Bold)
@@ -271,7 +269,7 @@ fun CashBookScreen(
                                 Text(
                                     text = Formatters.formatTimeOnly(entry.timestamp),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted
+                                    color = MaterialTheme.khataColors.textMuted
                                 )
                                 if (entry.note.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(2.dp))
@@ -297,7 +295,7 @@ fun CashBookScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        HorizontalDivider(color = DividerLight)
+                        HorizontalDivider(color = MaterialTheme.khataColors.divider)
                     }
                 }
             }
@@ -360,11 +358,11 @@ fun CashBookScreen(
                     Text(
                         "Total In: ${Formatters.formatRs(totalIn)}  ·  Total Out: ${Formatters.formatRs(totalOut)}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
+                        color = MaterialTheme.khataColors.textSecondary
                     )
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.khataColors.divider)
                     if (dailySummary.isEmpty()) {
-                        Text("No daily records yet.", color = TextMuted)
+                        Text("No daily records yet.", color = MaterialTheme.khataColors.textMuted)
                     } else {
                         dailySummary.forEach { (day, dIn, dOut) ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

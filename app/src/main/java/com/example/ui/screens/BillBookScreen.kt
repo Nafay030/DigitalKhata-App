@@ -62,11 +62,9 @@ import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 
@@ -120,7 +118,7 @@ fun BillBookScreen(
                     Text(
                         text = if (startDate != null || endDate != null) "Total filtered sales" else "Total sale for ${Formatters.formatMonthName()}",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary
+                        color = MaterialTheme.khataColors.textSecondary
                     )
                     Text(
                         text = Formatters.formatRs(totalSale),
@@ -158,7 +156,7 @@ fun BillBookScreen(
                             style = MaterialTheme.typography.labelLarge.copy(color = KhataRed, fontWeight = FontWeight.SemiBold)
                         )
                     }
-                    Box(modifier = Modifier.width(1.dp).height(26.dp).background(DividerLight))
+                    Box(modifier = Modifier.width(1.dp).height(26.dp).background(MaterialTheme.khataColors.divider))
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -246,7 +244,7 @@ fun BillBookScreen(
                                 Text(
                                     text = Formatters.formatDateTime(bill.timestamp),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted
+                                    color = MaterialTheme.khataColors.textMuted
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -296,7 +294,7 @@ fun BillBookScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(color = KhataRed, fontWeight = FontWeight.Bold)
                             )
                         }
-                        HorizontalDivider(color = DividerLight)
+                        HorizontalDivider(color = MaterialTheme.khataColors.divider)
                     }
                 }
             }

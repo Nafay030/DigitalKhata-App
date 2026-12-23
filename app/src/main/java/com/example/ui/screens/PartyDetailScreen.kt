@@ -1,8 +1,9 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,14 +47,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.BillEntity
+import com.example.data.BillItemEntity
 import com.example.data.BusinessEntity
 import com.example.data.PartyEntity
 import com.example.data.PartyTransactionEntity
 import com.example.data.PartyTxType
 import com.example.data.PartyType
+import com.example.data.StockItemEntity
 import com.example.ui.components.AmountNoteDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DualBottomActionButtons
@@ -60,23 +67,35 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataGreenSoft
 import com.example.ui.theme.KhataRed
-import com.example.ui.theme.KhataRedSoft
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
 import kotlinx.coroutines.flow.Flow
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PartyDetailScreen(
     party: PartyEntity?,
     activeBusiness: BusinessEntity?,
+    stockItems: List<StockItemEntity>,
+    bills: List<BillEntity>,
+    reopenYouGaveSheet: Boolean,
+    onConsumedReopenSheet: () -> Unit,
     transactionsFlow: Flow<List<PartyTransactionEntity>>,
     onBack: () -> Unit,
+    onOpenBill: (Long) -> Unit,
+    onCreateNewItem: () -> Unit,
+    onAddItemizedSale: (
+        customerName: String,
+        totalAmount: Double,
+        note: String,
+        deductions: List<Triple<StockItemEntity, Double, Double>>,
+        deductFromStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean
+    ) -> Unit,
     onAddTransaction: (amount: Double, type: String, note: String) -> Unit,
     onUpdateTransaction: (PartyTransactionEntity) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
@@ -99,9 +118,17 @@ fun PartyDetailScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var activeTxDialogType by remember { mutableStateOf<String?>(null) }
+    var showYouGaveItemsSheet by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<PartyTransactionEntity?>(null) }
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showDeletePartyConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reopenYouGaveSheet) {
+        if (reopenYouGaveSheet && !isBank) {
+            showYouGaveItemsSheet = true
+            onConsumedReopenSheet()
+        }
+    }
 
     // Compute running balance chronologically
     val rowsWithRunning = remember(txs, isBank) {
@@ -114,6 +141,16 @@ fun PartyDetailScreen(
             }
             tx to running
         }.reversed()
+    }
+
+    val partyBills = remember(bills, party.id) {
+        bills.filter { it.partyId == party.id }
+    }
+    val billIdByTxId = remember(txs, partyBills, bills, party.id) {
+        txs.mapNotNull { tx ->
+            val matched = findLinkedBill(tx, partyBills, bills, party.id)
+            matched?.id?.let { tx.id to it }
+        }.toMap()
     }
 
     val filteredRows = remember(rowsWithRunning, searchQuery) {
@@ -174,7 +211,7 @@ fun PartyDetailScreen(
                             else -> "Settled"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = MaterialTheme.khataColors.textSecondary
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -185,7 +222,7 @@ fun PartyDetailScreen(
                                 isBank -> if (net >= 0) KhataGreen else KhataRed
                                 net > 0 -> KhataRed
                                 net < 0 -> KhataGreen
-                                else -> TextSecondary
+                                else -> MaterialTheme.khataColors.textSecondary
                             }
                         )
                     )
@@ -239,7 +276,7 @@ fun PartyDetailScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1.7f))
+            Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1.7f))
             Text(
                 if (isBank) "OUT" else "YOU GAVE",
                 style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold),
@@ -269,44 +306,73 @@ fun PartyDetailScreen(
             ) {
                 items(filteredRows, key = { it.first.id }) { (tx, runBal) ->
                     val isGave = tx.type == PartyTxType.GAVE
+                    val linkedBillId = billIdByTxId[tx.id]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surface)
-                            .clickable { editingTx = tx }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .combinedClickable(
+                                onClick = {
+                                    if (linkedBillId != null) {
+                                        onOpenBill(linkedBillId)
+                                    } else {
+                                        editingTx = tx
+                                    }
+                                },
+                                onLongClick = if (linkedBillId != null) {
+                                    { editingTx = tx }
+                                } else null
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("party_entry_row_${tx.id}"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1.7f)) {
                             Text(
                                 text = Formatters.formatDateTime(tx.timestamp),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
+                                color = MaterialTheme.khataColors.textMuted
                             )
-                            if (tx.note.isNotBlank()) {
+                            val displayNote = tx.note
+                                .replace(Regex("^Bill\\s*#\\d+\\s*[·\\-]?\\s*", RegexOption.IGNORE_CASE), "")
+                                .trim()
+                            if (displayNote.isNotBlank()) {
                                 Text(
-                                    text = tx.note,
+                                    text = displayNote,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Spacer(modifier = Modifier.height(3.dp))
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Bal: ${Formatters.formatRs(kotlin.math.abs(runBal))}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = "Bal: ${Formatters.formatRs(kotlin.math.abs(runBal))}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.khataColors.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (linkedBillId != null) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ReceiptLong,
+                                        contentDescription = "Bill attached",
+                                        tint = BrandOrange,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (isGave) KhataRedSoft.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(6.dp))
+                                .background(if (isGave) MaterialTheme.khataColors.redSoft else Color.Transparent, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.CenterEnd
                         ) {
@@ -319,7 +385,7 @@ fun PartyDetailScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (!isGave) KhataGreenSoft.copy(alpha = 0.65f) else Color.Transparent, RoundedCornerShape(6.dp))
+                                .background(if (!isGave) MaterialTheme.khataColors.greenSoft else Color.Transparent, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.CenterEnd
                         ) {
@@ -329,7 +395,7 @@ fun PartyDetailScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = MaterialTheme.khataColors.divider)
                 }
             }
         }
@@ -337,10 +403,54 @@ fun PartyDetailScreen(
         DualBottomActionButtons(
             leftText = if (isBank) "MONEY OUT" else "YOU GAVE Rs",
             rightText = if (isBank) "MONEY IN" else "YOU GOT Rs",
-            onLeftClick = { activeTxDialogType = PartyTxType.GAVE },
+            onLeftClick = {
+                if (isBank) activeTxDialogType = PartyTxType.GAVE
+                else showYouGaveItemsSheet = true
+            },
             onRightClick = { activeTxDialogType = PartyTxType.GOT },
             leftTag = "party_gave_button",
             rightTag = "party_got_button"
+        )
+    }
+
+    if (showYouGaveItemsSheet && !isBank) {
+        YouGaveItemsBottomSheet(
+            partyName = party.name,
+            stockItems = stockItems,
+            onCreateNewItem = {
+                showYouGaveItemsSheet = false
+                onCreateNewItem()
+            },
+            onSaveItemizedSale = { total, note, deductions, deduct, createBill ->
+                val billItems = deductions.map { (item, qty, rate) ->
+                    val unitShort = item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }
+                    BillItemEntity(
+                        billId = 0,
+                        description = "${item.name} ($unitShort)",
+                        quantity = qty,
+                        unitPrice = rate,
+                        total = qty * rate
+                    )
+                }
+                onAddItemizedSale(party.name, total, note, deductions, deduct, billItems, createBill)
+                showYouGaveItemsSheet = false
+            },
+            onSaveManualAmount = { amt, note, createBill ->
+                if (createBill) {
+                    val billItem = BillItemEntity(
+                        billId = 0,
+                        description = note.trim().ifBlank { "Sale / Goods" },
+                        quantity = 1.0,
+                        unitPrice = amt,
+                        total = amt
+                    )
+                    onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
+                } else {
+                    onAddTransaction(amt, PartyTxType.GAVE, note)
+                }
+                showYouGaveItemsSheet = false
+            },
+            onDismiss = { showYouGaveItemsSheet = false }
         )
     }
 
@@ -423,4 +533,39 @@ fun PartyDetailScreen(
             }
         )
     }
+}
+
+private val legacyBillNumberRegex = Regex("^Bill\\s*#(\\d+)", RegexOption.IGNORE_CASE)
+
+private fun findLinkedBill(
+    tx: PartyTransactionEntity,
+    partyBills: List<BillEntity>,
+    allBills: List<BillEntity>,
+    partyId: Long
+): BillEntity? {
+    // 1. Exact timestamp + amount match for this party (new You Gave & Credit Bills)
+    partyBills.firstOrNull {
+        it.timestamp == tx.timestamp && kotlin.math.abs(it.grandTotal - tx.amount) < 0.01
+    }?.let { return it }
+
+    // 2. Exact timestamp match for this party (handles bills whose total was edited later)
+    partyBills.firstOrNull { it.timestamp == tx.timestamp }?.let { return it }
+
+    // 3. Legacy "Bill #N" prefix stored in older transaction notes
+    val legacyNum = legacyBillNumberRegex.find(tx.note.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+    if (legacyNum != null) {
+        allBills.firstOrNull {
+            it.billNumber == legacyNum && (it.partyId == null || it.partyId == partyId)
+        }?.let { return it }
+    }
+
+    // 4. Close timestamp + matching amount for GAVE entries (resilient fallback)
+    if (tx.type == PartyTxType.GAVE) {
+        partyBills.firstOrNull {
+            kotlin.math.abs(it.grandTotal - tx.amount) < 0.01 &&
+                kotlin.math.abs(it.timestamp - tx.timestamp) <= 60_000L
+        }?.let { return it }
+    }
+
+    return null
 }

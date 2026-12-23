@@ -66,13 +66,11 @@ import com.example.ui.components.InitialAvatar
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataHorizontalBrush
 import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.DividerLight
 import com.example.ui.theme.KhataAmberBright
 import com.example.ui.theme.KhataGreenBright
 import com.example.ui.theme.KhataNavy
 import com.example.ui.theme.KhataRedBright
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 
 @Composable
@@ -188,7 +186,7 @@ fun StaffBookScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (selected) BrandOrange else MaterialTheme.colorScheme.surface,
-                        border = if (selected) null else BorderStroke(1.dp, DividerLight),
+                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                         modifier = Modifier
                             .height(36.dp)
                             .clip(RoundedCornerShape(20.dp))
@@ -198,7 +196,7 @@ fun StaffBookScreen(
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (selected) Color.White else TextSecondary,
+                                    color = if (selected) Color.White else MaterialTheme.khataColors.textSecondary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -241,14 +239,14 @@ fun StaffBookScreen(
                             ) {
                                 InitialAvatar(
                                     name = staff.name,
-                                    bgColor = Color(0xFFF1F5F9),
-                                    textColor = KhataNavy,
+                                    bgColor = MaterialTheme.khataColors.avatarCool,
+                                    textColor = if (MaterialTheme.khataColors.isDark) Color(0xFFCBD5E1) else KhataNavy,
                                     size = 42.dp
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(staff.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text(staff.role, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text(staff.role, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                                     Text(
                                         text = if (due > 0) "Due ${Formatters.formatRs(due)}" else "PAID",
                                         style = MaterialTheme.typography.labelSmall.copy(
@@ -341,7 +339,7 @@ fun StaffBookScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (staffList.isEmpty()) {
-                        Text("Add staff members to manage payroll.", color = TextSecondary)
+                        Text("Add staff members to manage payroll.", color = MaterialTheme.khataColors.textSecondary)
                     } else {
                         staffList.forEach { staff ->
                             val due = (staff.monthlySalary - staff.paidThisMonth).coerceAtLeast(0.0)
@@ -352,7 +350,7 @@ fun StaffBookScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(staff.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                    Text("Present: $daysPresent days · Due: ${Formatters.formatRs(due)}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    Text("Present: $daysPresent days · Due: ${Formatters.formatRs(due)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                                 }
                                 TextButton(onClick = {
                                     showPayrollDialog = false
@@ -364,10 +362,10 @@ fun StaffBookScreen(
                                     Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete staff", tint = KhataRedBright, modifier = Modifier.size(18.dp))
                                 }
                             }
-                            HorizontalDivider(color = DividerLight)
+                            HorizontalDivider(color = MaterialTheme.khataColors.divider)
                         }
                         if (salaryPayments.isNotEmpty()) {
-                            Text("Recent Payments", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = TextMuted))
+                            Text("Recent Payments", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.khataColors.textMuted))
                             salaryPayments.take(3).forEach { pay ->
                                 val name = staffList.firstOrNull { it.id == pay.staffId }?.name ?: "Staff"
                                 Text("• $name: ${Formatters.formatRs(pay.amount)} (${Formatters.formatDateOnly(pay.timestamp)})", style = MaterialTheme.typography.bodySmall)
@@ -461,14 +459,14 @@ private fun AttendancePill(
             .minimumInteractiveComponentSize()
             .size(34.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) activeColor else Color(0xFFF1F5F9))
+            .background(if (active) activeColor else MaterialTheme.khataColors.chipBg)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = letter,
             style = MaterialTheme.typography.labelMedium.copy(
-                color = if (active) Color.White else TextSecondary,
+                color = if (active) Color.White else MaterialTheme.khataColors.textSecondary,
                 fontWeight = FontWeight.Bold
             )
         )

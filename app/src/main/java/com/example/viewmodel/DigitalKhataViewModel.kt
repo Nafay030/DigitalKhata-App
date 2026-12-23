@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
@@ -44,6 +45,7 @@ sealed interface Screen {
     data object CashBook : Screen
     data object StockBook : Screen
     data class StockDetail(val itemId: Long) : Screen
+    data class AddItem(val itemId: Long? = null, val returnToYouGavePartyId: Long? = null) : Screen
     data object BillBook : Screen
     data class BillEditor(val billId: Long? = null) : Screen
     data class BillPreview(val billId: Long) : Screen
@@ -96,6 +98,11 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         .map { it.lastOrNull() ?: Screen.Home }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Screen.Home)
 
+    private val prefs = application.getSharedPreferences("digital_khata_prefs", Context.MODE_PRIVATE)
+
+    private val _isDarkMode = MutableStateFlow(prefs.getBoolean("dark_mode", false))
+    val isDarkMode: StateFlow<Boolean> = _isDarkMode.asStateFlow()
+
     private val _hideBalance = MutableStateFlow(false)
     val hideBalance: StateFlow<Boolean> = _hideBalance.asStateFlow()
 
@@ -147,6 +154,18 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
     val stockMovements: StateFlow<List<StockMovementEntity>> = bizIdFlow
         .flatMapLatest { repository.getStockMovements(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customUnits: StateFlow<List<String>> = bizIdFlow
+        .flatMapLatest { repository.getCustomUnits(it) }
+        .map { list -> list.map { it.label } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _pendingYouGavePartyId = MutableStateFlow<Long?>(null)
+    val pendingYouGavePartyId: StateFlow<Long?> = _pendingYouGavePartyId.asStateFlow()
+
+    fun consumePendingYouGaveParty() {
+        _pendingYouGavePartyId.value = null
+    }
 
     val bills: StateFlow<List<BillEntity>> = bizIdFlow
         .flatMapLatest { repository.getBills(it) }
@@ -314,6 +333,16 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         _hideBalance.value = !_hideBalance.value
     }
 
+    fun toggleDarkMode() {
+        val next = !_isDarkMode.value
+        _isDarkMode.value = next
+        prefs.edit().putBoolean("dark_mode", next).apply()
+    }
+
+    fun showMessage(message: String) {
+        _toastEvents.tryEmit(message)
+    }
+
     private fun toast(message: String) {
         _toastEvents.tryEmit(message)
     }
@@ -467,11 +496,67 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun addItemizedGaveTransaction(
+        partyId: Long,
+        customerName: String,
+        totalAmount: Double,
+        note: String,
+        deductions: List<Triple<StockItemEntity, Double, Double>>,
+        deductFromStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean
+    ) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val createdBillId = repository.recordItemizedGaveTransaction(
+                businessId = bizId,
+                partyId = partyId,
+                customerName = customerName,
+                totalAmount = totalAmount,
+                note = note,
+                deductions = deductions,
+                deductFromStock = deductFromStock,
+                billItems = billItems,
+                createBill = createBill
+            )
+            toast(
+                when {
+                    createdBillId != null && deductFromStock && deductions.isNotEmpty() -> "Bill created, ledger & stock updated"
+                    createdBillId != null -> "Bill created & ledger updated"
+                    deductFromStock && deductions.isNotEmpty() -> "Entry saved & stock updated"
+                    else -> "Entry saved"
+                }
+            )
+            if (createdBillId != null) {
+                navigate(Screen.BillPreview(createdBillId))
+            }
+        }
+    }
+
+    fun addCustomUnit(label: String) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addCustomUnit(bizId, label)
+            toast("Unit \"$label\" added")
+        }
+    }
+
     // Stock Book
     fun movementsForStockItem(itemId: Long): Flow<List<StockMovementEntity>> =
         repository.getStockMovementsForItem(itemId)
 
-    fun addStockItem(name: String, unit: String, qty: Double, purchasePrice: Double, salePrice: Double, lowStock: Double) {
+    fun addStockItem(
+        name: String,
+        unit: String,
+        qty: Double,
+        purchasePrice: Double,
+        salePrice: Double,
+        lowStock: Double,
+        category: String = "",
+        barcode: String = "",
+        photoPath: String = "",
+        reopenYouGavePartyId: Long? = null
+    ) {
         val bizId = requireBizId() ?: return
         viewModelScope.launch {
             repository.addStockItem(
@@ -482,17 +567,29 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                     quantity = qty,
                     purchasePrice = purchasePrice,
                     salePrice = salePrice,
-                    lowStockThreshold = lowStock
+                    lowStockThreshold = lowStock,
+                    category = category.trim(),
+                    barcode = barcode.trim(),
+                    photoPath = photoPath
                 )
             )
-            toast("Stock item added")
+            toast("Item saved for quick select")
+            if (reopenYouGavePartyId != null) {
+                _pendingYouGavePartyId.value = reopenYouGavePartyId
+            }
+            if (currentScreen.value is Screen.AddItem) {
+                popBack()
+            }
         }
     }
 
-    fun updateStockItem(item: StockItemEntity) {
+    fun updateStockItem(item: StockItemEntity, popAfterSave: Boolean = false) {
         viewModelScope.launch {
             repository.updateStockItem(item)
-            toast("Stock item updated")
+            toast("Item updated")
+            if (popAfterSave && currentScreen.value is Screen.AddItem) {
+                popBack()
+            }
         }
     }
 
