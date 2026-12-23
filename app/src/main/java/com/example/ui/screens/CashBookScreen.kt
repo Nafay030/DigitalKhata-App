@@ -266,11 +266,27 @@ fun CashBookScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1.7f)) {
-                                Text(
-                                    text = Formatters.formatTimeOnly(entry.timestamp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.khataColors.textMuted
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = Formatters.formatTimeOnly(entry.timestamp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.khataColors.textMuted
+                                    )
+                                    if (entry.partyTransactionId != null) {
+                                        Text(
+                                            text = "Ledger",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrandOrange,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.khataColors.peachTint)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 if (entry.note.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(

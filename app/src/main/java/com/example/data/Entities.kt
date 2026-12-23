@@ -93,7 +93,8 @@ data class CashEntryEntity(
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    val partyTransactionId: Long? = null
 )
 
 @Entity(tableName = "stock_items")
@@ -203,9 +204,203 @@ data class BillEntity(
     val notes: String = "",
     val terms: String = "",
     val colorIndex: Int = 0, // Invoice accent color preset
+    val paymentBankName: String = "",
+    val paymentAccountTitle: String = "",
+    val paymentAccountNumber: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null
+)
+
+fun BillEntity.displayCode(withSpace: Boolean = false): String {
+    val prefix = if (paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Total" else "Bill"
+    return if (withSpace) "$prefix #$billNumber" else "$prefix#$billNumber"
+}
+
+object BillPaymentStatusHelper {
+    private val legacyBillNumRegex = Regex("^Bill\\s*#(\\d+)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Computes IDs of all bills that are fully paid based on actual party ledger transactions
+     * using FIFO allocation (oldest unpaid bills get paid first).
+     */
+    fun computePaidBillIds(
+        parties: List<PartyEntity>,
+        allTransactions: List<PartyTransactionEntity>,
+        bills: List<BillEntity>
+    ): Set<Long> {
+        val paidIds = mutableSetOf<Long>()
+        val partiesById = parties.associateBy { it.id }
+        val txsByParty = allTransactions.filter { !it.isDeleted }.groupBy { it.partyId }
+        val billsByParty = bills.filter { !it.isDeleted && it.partyId != null }.groupBy { it.partyId!! }
+
+        // Direct cash bills are always paid immediately.
+        bills.filter { !it.isDeleted && it.paymentMode == BillPaymentMode.CASH_IN }
+            .forEach { paidIds.add(it.id) }
+
+        for ((partyId, partyBills) in billsByParty) {
+            val party = partiesById[partyId] ?: continue
+            val txs = txsByParty[partyId].orEmpty().sortedBy { it.timestamp }
+
+            if (party.type == PartyType.CUSTOMER) {
+                val chargeTxs = txs.filter { it.type == PartyTxType.GAVE }
+                val totalCharged = chargeTxs.sumOf { it.amount }
+                val totalPaid = txs.filter { it.type == PartyTxType.GOT }.sumOf { it.amount }
+                val netDue = totalCharged - totalPaid
+
+                val customerBills = partyBills.filter { it.paymentMode != BillPaymentMode.PURCHASE }
+                if (totalCharged > 0.0 && netDue <= 0.01) {
+                    customerBills.forEach { paidIds.add(it.id) }
+                    continue
+                }
+
+                val saleBills = customerBills.filter {
+                    it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                        it.paymentMode != BillPaymentMode.CASH_IN
+                }
+                var remainingPaid = totalPaid
+                val matchedBillIds = mutableSetOf<Long>()
+                for (tx in chargeTxs) {
+                    if (remainingPaid >= tx.amount - 0.01) {
+                        remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
+                        val matched = matchBillToTx(tx, saleBills, matchedBillIds)
+                        if (matched != null) {
+                            matchedBillIds.add(matched.id)
+                            paidIds.add(matched.id)
+                        }
+                    } else {
+                        break
+                    }
+                }
+            } else if (party.type == PartyType.SUPPLIER) {
+                val chargeTxs = txs.filter { it.type == PartyTxType.GOT }
+                val totalCharged = chargeTxs.sumOf { it.amount }
+                val totalPaid = txs.filter { it.type == PartyTxType.GAVE }.sumOf { it.amount }
+                val netDue = totalCharged - totalPaid
+
+                val supplierBills = partyBills.filter {
+                    it.paymentMode == BillPaymentMode.PURCHASE ||
+                        it.paymentMode == BillPaymentMode.PAYMENT_REQUEST
+                }
+                if (totalCharged > 0.0 && netDue <= 0.01) {
+                    supplierBills.forEach { paidIds.add(it.id) }
+                    continue
+                }
+
+                val purchaseBills = supplierBills.filter { it.paymentMode == BillPaymentMode.PURCHASE }
+                var remainingPaid = totalPaid
+                val matchedBillIds = mutableSetOf<Long>()
+                for (tx in chargeTxs) {
+                    if (remainingPaid >= tx.amount - 0.01) {
+                        remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
+                        val matched = matchBillToTx(tx, purchaseBills, matchedBillIds)
+                        if (matched != null) {
+                            matchedBillIds.add(matched.id)
+                            paidIds.add(matched.id)
+                        }
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+        return paidIds
+    }
+
+    /**
+     * Computes the exact remaining unpaid amount for a single bill using FIFO allocation
+     * across the linked party's ledger transactions. Returns 0.0 if already paid or unlinked.
+     */
+    fun computePendingAmountForBill(
+        bill: BillEntity,
+        party: PartyEntity?,
+        partyTransactions: List<PartyTransactionEntity>,
+        partyBills: List<BillEntity>
+    ): Double {
+        if (bill.isDeleted || bill.paymentMode == BillPaymentMode.CASH_IN || party == null) return 0.0
+        val txs = partyTransactions.filter { !it.isDeleted && it.partyId == party.id }.sortedBy { it.timestamp }
+        val activeBills = partyBills.filter { !it.isDeleted && it.partyId == party.id }
+
+        if (party.type == PartyType.CUSTOMER) {
+            val chargeTxs = txs.filter { it.type == PartyTxType.GAVE }
+            val totalCharged = chargeTxs.sumOf { it.amount }
+            val totalPaid = txs.filter { it.type == PartyTxType.GOT }.sumOf { it.amount }
+            val netDue = (totalCharged - totalPaid).coerceAtLeast(0.0)
+            if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) return netDue
+            if (totalCharged > 0.0 && netDue <= 0.01) return 0.0
+
+            val saleBills = activeBills.filter {
+                it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                    it.paymentMode != BillPaymentMode.CASH_IN &&
+                    it.paymentMode != BillPaymentMode.PURCHASE
+            }
+            var remainingPaid = totalPaid
+            val usedIds = mutableSetOf<Long>()
+            for (tx in chargeTxs) {
+                val matched = matchBillToTx(tx, saleBills, usedIds)
+                if (matched != null) usedIds.add(matched.id)
+                val covered = minOf(remainingPaid, tx.amount)
+                if (matched?.id == bill.id) {
+                    return (tx.amount - covered).coerceAtLeast(0.0)
+                }
+                remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
+            }
+            return if (bill.grandTotal > 0.0) minOf(bill.grandTotal, if (totalCharged > 0.0) netDue else bill.grandTotal) else 0.0
+        } else if (party.type == PartyType.SUPPLIER) {
+            val chargeTxs = txs.filter { it.type == PartyTxType.GOT }
+            val totalCharged = chargeTxs.sumOf { it.amount }
+            val totalPaid = txs.filter { it.type == PartyTxType.GAVE }.sumOf { it.amount }
+            val netDue = (totalCharged - totalPaid).coerceAtLeast(0.0)
+            if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) return netDue
+            if (totalCharged > 0.0 && netDue <= 0.01) return 0.0
+
+            val purchaseBills = activeBills.filter { it.paymentMode == BillPaymentMode.PURCHASE }
+            var remainingPaid = totalPaid
+            val usedIds = mutableSetOf<Long>()
+            for (tx in chargeTxs) {
+                val matched = matchBillToTx(tx, purchaseBills, usedIds)
+                if (matched != null) usedIds.add(matched.id)
+                val covered = minOf(remainingPaid, tx.amount)
+                if (matched?.id == bill.id) {
+                    return (tx.amount - covered).coerceAtLeast(0.0)
+                }
+                remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
+            }
+            return if (bill.grandTotal > 0.0) minOf(bill.grandTotal, if (totalCharged > 0.0) netDue else bill.grandTotal) else 0.0
+        }
+        return 0.0
+    }
+
+    private fun matchBillToTx(
+        tx: PartyTransactionEntity,
+        candidates: List<BillEntity>,
+        usedIds: Set<Long>
+    ): BillEntity? {
+        return candidates.firstOrNull {
+            it.id !in usedIds &&
+                it.timestamp == tx.timestamp &&
+                kotlin.math.abs(it.grandTotal - tx.amount) < 0.01
+        } ?: candidates.firstOrNull {
+            it.id !in usedIds && it.timestamp == tx.timestamp
+        } ?: legacyBillNumRegex.find(tx.note.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { num ->
+            candidates.firstOrNull { it.id !in usedIds && it.billNumber == num }
+        } ?: candidates.firstOrNull {
+            it.id !in usedIds &&
+                kotlin.math.abs(it.grandTotal - tx.amount) < 0.01 &&
+                kotlin.math.abs(it.timestamp - tx.timestamp) <= 60_000L
+        }
+    }
+}
+
+@Entity(tableName = "payment_accounts")
+data class PaymentAccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val businessId: Long,
+    val partyId: Long? = null, // null = user's own receiving account, non-null = customer/supplier account
+    val bankName: String,
+    val accountHolderName: String,
+    val accountNumber: String,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "bill_items")

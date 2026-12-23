@@ -9,7 +9,9 @@ import com.example.data.AttendanceEntity
 import com.example.data.AttendanceStatus
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
+import com.example.data.BillPaymentStatusHelper
 import com.example.data.BusinessEntity
+import com.example.data.displayCode
 import com.example.data.CashEntryEntity
 import com.example.data.CustomUnitEntity
 import com.example.data.ExpenseEntity
@@ -19,6 +21,7 @@ import com.example.data.PartyEntity
 import com.example.data.PartyTransactionEntity
 import com.example.data.PartyTxType
 import com.example.data.PartyType
+import com.example.data.PaymentAccountEntity
 import com.example.data.SalaryPaymentEntity
 import com.example.data.StaffEntity
 import com.example.data.StockDefaults
@@ -131,6 +134,14 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         .flatMapLatest { repository.getAllPartyTransactions(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allPaymentAccounts: StateFlow<List<PaymentAccountEntity>> = bizIdFlow
+        .flatMapLatest { repository.getAllPaymentAccounts(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val ownPaymentAccounts: StateFlow<List<PaymentAccountEntity>> = allPaymentAccounts
+        .map { list -> list.filter { it.partyId == null } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val partiesWithBalance: StateFlow<List<PartyWithBalance>> =
         combine(partiesRaw, allPartyTransactions) { parties, txs ->
             val byParty = txs.groupBy { it.partyId }
@@ -209,6 +220,11 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
     val bills: StateFlow<List<BillEntity>> = bizIdFlow
         .flatMapLatest { repository.getBills(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val paidBillIds: StateFlow<Set<Long>> =
+        combine(partiesRaw, allPartyTransactions, bills) { parties, txs, allBills ->
+            BillPaymentStatusHelper.computePaidBillIds(parties, txs, allBills)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val staffList: StateFlow<List<StaffEntity>> = bizIdFlow
         .flatMapLatest { repository.getStaff(it) }
@@ -304,7 +320,7 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                 RecycleItem(
                     id = it.id,
                     type = RecycleItemType.BILL,
-                    title = "Bill #${it.billNumber}",
+                    title = it.displayCode(),
                     subtitle = it.customerName.ifBlank { "Walk-in Customer" },
                     amountText = Formatters.formatRs(it.grandTotal),
                     deletedAt = it.deletedAt ?: it.timestamp
@@ -435,17 +451,24 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
     fun transactionsForParty(partyId: Long): Flow<List<PartyTransactionEntity>> =
         repository.getTransactionsForParty(partyId)
 
-    fun addParty(name: String, phone: String, accountNumber: String, type: String) {
+    fun addParty(
+        name: String,
+        phone: String,
+        accountNumber: String,
+        type: String,
+        paymentAccounts: List<PaymentAccountEntity> = emptyList()
+    ) {
         val bizId = requireBizId() ?: return
         viewModelScope.launch {
             val partyId = repository.addParty(
-                PartyEntity(
+                party = PartyEntity(
                     businessId = bizId,
                     name = name.trim(),
                     phone = phone.trim(),
                     accountNumber = accountNumber.trim(),
                     type = type
-                )
+                ),
+                paymentAccounts = paymentAccounts
             )
             toast(
                 when (type) {
@@ -455,6 +478,41 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                 }
             )
             navigate(Screen.PartyDetail(partyId))
+        }
+    }
+
+    fun addPaymentAccount(
+        partyId: Long?,
+        bankName: String,
+        accountHolderName: String,
+        accountNumber: String
+    ) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.addPaymentAccount(
+                PaymentAccountEntity(
+                    businessId = bizId,
+                    partyId = partyId,
+                    bankName = bankName.trim(),
+                    accountHolderName = accountHolderName.trim(),
+                    accountNumber = accountNumber.trim()
+                )
+            )
+            toast("Payment account saved")
+        }
+    }
+
+    fun updatePaymentAccount(account: PaymentAccountEntity) {
+        viewModelScope.launch {
+            repository.updatePaymentAccount(account)
+            toast("Payment account updated")
+        }
+    }
+
+    fun deletePaymentAccount(account: PaymentAccountEntity) {
+        viewModelScope.launch {
+            repository.deletePaymentAccount(account)
+            toast("Payment account removed")
         }
     }
 
@@ -475,6 +533,7 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
 
     fun addPartyTransaction(partyId: Long, amount: Double, type: String, note: String, timestamp: Long = System.currentTimeMillis()) {
         val bizId = requireBizId() ?: return
+        val partyType = partiesRaw.value.firstOrNull { it.id == partyId }?.type
         viewModelScope.launch {
             repository.addPartyTransaction(
                 PartyTransactionEntity(
@@ -486,7 +545,13 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                     timestamp = timestamp
                 )
             )
-            toast("Entry saved")
+            toast(
+                when {
+                    partyType == PartyType.CUSTOMER && type == PartyTxType.GOT -> "Payment saved & added to Cash Book"
+                    partyType == PartyType.SUPPLIER && type == PartyTxType.GAVE -> "Payment saved & deducted from Cash Book"
+                    else -> "Entry saved"
+                }
+            )
         }
     }
 
@@ -543,7 +608,8 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         deductions: List<Triple<StockItemEntity, Double, Double>>,
         deductFromStock: Boolean,
         billItems: List<BillItemEntity>,
-        createBill: Boolean
+        createBill: Boolean,
+        paymentAccount: PaymentAccountEntity? = null
     ) {
         val bizId = requireBizId() ?: return
         viewModelScope.launch {
@@ -556,7 +622,8 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                 deductions = deductions,
                 deductFromStock = deductFromStock,
                 billItems = billItems,
-                createBill = createBill
+                createBill = createBill,
+                paymentAccount = paymentAccount
             )
             toast(
                 when {
@@ -683,6 +750,18 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun markBillAsPaid(bill: BillEntity) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val paidAmt = repository.markBillAsPaid(bizId, bill)
+            if (paidAmt != null) {
+                toast("${bill.displayCode()} marked paid (${Formatters.formatRs(paidAmt)}) · Cash Book updated")
+            } else {
+                toast("This bill is already paid")
+            }
+        }
+    }
+
     // Stock Book
     fun movementsForStockItem(itemId: Long): Flow<List<StockMovementEntity>> =
         repository.getStockMovementsForItem(itemId)
@@ -773,7 +852,8 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         terms: String,
         colorIndex: Int,
         timestamp: Long,
-        syncToCashOrParty: Boolean
+        syncToCashOrParty: Boolean,
+        paymentAccount: PaymentAccountEntity? = null
     ) {
         val bizId = requireBizId() ?: return
         viewModelScope.launch {
@@ -790,10 +870,18 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                 terms = terms.trim(),
                 colorIndex = colorIndex,
                 timestamp = timestamp,
-                syncToCashOrParty = syncToCashOrParty
+                syncToCashOrParty = syncToCashOrParty,
+                paymentAccount = paymentAccount
             )
             toast(if (existingBill == null) "Bill created" else "Bill updated")
             navigateReplaceTop(Screen.BillPreview(savedId))
+        }
+    }
+
+    fun updateBillPaymentAccount(bill: BillEntity, account: PaymentAccountEntity?) {
+        viewModelScope.launch {
+            repository.updateBillPaymentAccount(bill, account)
+            toast(if (account == null) "Payment account removed from bill" else "Bill payment account updated")
         }
     }
 

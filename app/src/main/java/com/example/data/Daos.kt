@@ -40,6 +40,9 @@ interface PartyDao {
     @Query("SELECT * FROM parties WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedParties(businessId: Long): Flow<List<PartyEntity>>
 
+    @Query("SELECT * FROM parties WHERE id = :id LIMIT 1")
+    suspend fun getPartyById(id: Long): PartyEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(party: PartyEntity): Long
 
@@ -94,8 +97,11 @@ interface CashDao {
     @Query("SELECT * FROM cash_entries WHERE businessId = :businessId AND isDeleted = 0 ORDER BY timestamp DESC")
     fun getCashEntries(businessId: Long): Flow<List<CashEntryEntity>>
 
-    @Query("SELECT * FROM cash_entries WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM cash_entries WHERE businessId = :businessId AND isDeleted = 1 AND partyTransactionId IS NULL ORDER BY deletedAt DESC")
     fun getDeletedCashEntries(businessId: Long): Flow<List<CashEntryEntity>>
+
+    @Query("SELECT * FROM cash_entries WHERE partyTransactionId = :txId LIMIT 1")
+    suspend fun getByPartyTransactionId(txId: Long): CashEntryEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: CashEntryEntity): Long
@@ -106,11 +112,23 @@ interface CashDao {
     @Query("UPDATE cash_entries SET isDeleted = 1, deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDelete(id: Long, deletedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE cash_entries SET isDeleted = 1, deletedAt = :deletedAt WHERE partyTransactionId = :txId")
+    suspend fun softDeleteByPartyTransactionId(txId: Long, deletedAt: Long = System.currentTimeMillis())
+
     @Query("UPDATE cash_entries SET isDeleted = 0, deletedAt = NULL WHERE id = :id")
     suspend fun restore(id: Long)
 
+    @Query("UPDATE cash_entries SET isDeleted = 0, deletedAt = NULL WHERE partyTransactionId = :txId")
+    suspend fun restoreByPartyTransactionId(txId: Long)
+
     @Query("DELETE FROM cash_entries WHERE id = :id")
     suspend fun deleteForever(id: Long)
+
+    @Query("DELETE FROM cash_entries WHERE partyTransactionId = :txId")
+    suspend fun deleteByPartyTransactionId(txId: Long)
+
+    @Query("DELETE FROM cash_entries WHERE partyTransactionId IN (SELECT id FROM party_transactions WHERE partyId = :partyId)")
+    suspend fun deleteByPartyId(partyId: Long)
 }
 
 @Dao
@@ -196,8 +214,11 @@ interface BillDao {
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>>
 
-    @Query("SELECT COALESCE(MAX(billNumber), 0) FROM bills WHERE businessId = :businessId")
-    suspend fun getMaxBillNumber(businessId: Long): Int
+    @Query("SELECT COALESCE(MAX(billNumber), 0) FROM bills WHERE businessId = :businessId AND paymentMode != 'PAYMENT_REQUEST'")
+    suspend fun getMaxRegularBillNumber(businessId: Long): Int
+
+    @Query("SELECT COALESCE(MAX(billNumber), 0) FROM bills WHERE businessId = :businessId AND paymentMode = 'PAYMENT_REQUEST'")
+    suspend fun getMaxTotalBillNumber(businessId: Long): Int
 
     @Query("SELECT * FROM bill_items WHERE billId = :billId ORDER BY id ASC")
     fun getItemsForBill(billId: Long): Flow<List<BillItemEntity>>
@@ -295,3 +316,37 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun deleteForever(id: Long)
 }
+
+@Dao
+interface PaymentAccountDao {
+    @Query("SELECT * FROM payment_accounts WHERE businessId = :businessId ORDER BY createdAt ASC, id ASC")
+    fun getAllAccounts(businessId: Long): Flow<List<PaymentAccountEntity>>
+
+    @Query("SELECT * FROM payment_accounts WHERE businessId = :businessId AND partyId IS NULL ORDER BY createdAt ASC, id ASC")
+    fun getOwnAccounts(businessId: Long): Flow<List<PaymentAccountEntity>>
+
+    @Query("SELECT * FROM payment_accounts WHERE businessId = :businessId AND partyId IS NULL ORDER BY createdAt ASC, id ASC")
+    suspend fun getOwnAccountsOnce(businessId: Long): List<PaymentAccountEntity>
+
+    @Query("SELECT * FROM payment_accounts WHERE partyId = :partyId ORDER BY createdAt ASC, id ASC")
+    fun getAccountsForParty(partyId: Long): Flow<List<PaymentAccountEntity>>
+
+    @Query("SELECT * FROM payment_accounts WHERE partyId = :partyId ORDER BY createdAt ASC, id ASC")
+    suspend fun getAccountsForPartyOnce(partyId: Long): List<PaymentAccountEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(account: PaymentAccountEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(accounts: List<PaymentAccountEntity>)
+
+    @Update
+    suspend fun update(account: PaymentAccountEntity)
+
+    @Delete
+    suspend fun delete(account: PaymentAccountEntity)
+
+    @Query("DELETE FROM payment_accounts WHERE partyId = :partyId")
+    suspend fun deleteForParty(partyId: Long)
+}
+

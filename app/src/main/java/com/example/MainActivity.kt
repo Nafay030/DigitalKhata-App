@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
@@ -77,8 +78,11 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.BillPaymentMode
+import com.example.data.BillPaymentStatusHelper
 import com.example.data.CashTxType
+import com.example.data.PartyType
 import com.example.ui.components.KhataHeaderBrush
+import com.example.ui.components.ManagePaymentAccountsSheet
 import com.example.ui.screens.AddItemScreen
 import com.example.ui.screens.BillBookScreen
 import com.example.ui.screens.BillEditorScreen
@@ -139,6 +143,9 @@ fun DigitalKhataApp(
     val activeBusiness by viewModel.activeBusiness.collectAsStateWithLifecycle()
     val partiesWithBalance by viewModel.partiesWithBalance.collectAsStateWithLifecycle()
     val partiesRaw by viewModel.partiesRaw.collectAsStateWithLifecycle()
+    val allPartyTransactions by viewModel.allPartyTransactions.collectAsStateWithLifecycle()
+    val allPaymentAccounts by viewModel.allPaymentAccounts.collectAsStateWithLifecycle()
+    val ownPaymentAccounts by viewModel.ownPaymentAccounts.collectAsStateWithLifecycle()
     val hideBalance by viewModel.hideBalance.collectAsStateWithLifecycle()
     val cashEntries by viewModel.cashEntries.collectAsStateWithLifecycle()
     val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
@@ -147,6 +154,7 @@ fun DigitalKhataApp(
     val customUnits by viewModel.customUnits.collectAsStateWithLifecycle()
     val pendingYouGavePartyId by viewModel.pendingYouGavePartyId.collectAsStateWithLifecycle()
     val bills by viewModel.bills.collectAsStateWithLifecycle()
+    val paidBillIds by viewModel.paidBillIds.collectAsStateWithLifecycle()
     val staffList by viewModel.staffList.collectAsStateWithLifecycle()
     val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
     val salaryPayments by viewModel.salaryPayments.collectAsStateWithLifecycle()
@@ -159,6 +167,7 @@ fun DigitalKhataApp(
 
     var showBusinessSwitcher by remember { mutableStateOf(false) }
     var showAddBusinessDialog by remember { mutableStateOf(false) }
+    var showOwnAccountsSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
@@ -251,6 +260,10 @@ fun DigitalKhataApp(
                     scope.launch { drawerState.close() }
                     viewModel.navigate(Screen.BusinessCard)
                 }
+                DrawerNavRow("My Payment Accounts", Icons.Filled.AccountBalance, false) {
+                    scope.launch { drawerState.close() }
+                    showOwnAccountsSheet = true
+                }
                 DrawerNavRow("Reports & PDF", Icons.Filled.Analytics, currentScreen is Screen.Reports) {
                     scope.launch { drawerState.close() }
                     viewModel.navigate(Screen.Reports)
@@ -313,11 +326,12 @@ fun DigitalKhataApp(
                             stockItems = stockItems,
                             monthSales = monthSales,
                             monthExpense = monthExpense,
-                            recycleCount = recycleItems.size,
+                            ownAccountsCount = ownPaymentAccounts.size,
                             isDarkMode = isDarkMode,
                             onToggleDarkMode = viewModel::toggleDarkMode,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenBusinessSwitcher = { showBusinessSwitcher = true },
+                            onOpenMyPaymentAccounts = { showOwnAccountsSheet = true },
                             onNavigate = viewModel::navigate
                         )
                         is Screen.Parties -> PartiesScreen(
@@ -335,12 +349,18 @@ fun DigitalKhataApp(
                         )
                         is Screen.PartyDetail -> {
                             val party = partiesRaw.firstOrNull { it.id == screen.partyId }
+                            val partyAccounts = remember(allPaymentAccounts, screen.partyId) {
+                                allPaymentAccounts.filter { it.partyId == screen.partyId }
+                            }
                             PartyDetailScreen(
                                 party = party,
                                 activeBusiness = activeBusiness,
                                 stockItems = stockItems,
                                 allIngredients = allIngredients,
+                                partyPaymentAccounts = partyAccounts,
+                                ownPaymentAccounts = ownPaymentAccounts,
                                 bills = bills,
+                                paidBillIds = paidBillIds,
                                 reopenYouGaveSheet = pendingYouGavePartyId == screen.partyId,
                                 onConsumedReopenSheet = viewModel::consumePendingYouGaveParty,
                                 transactionsFlow = viewModel.transactionsForParty(screen.partyId),
@@ -349,7 +369,7 @@ fun DigitalKhataApp(
                                 onCreateNewItem = {
                                     viewModel.navigate(Screen.AddItem(itemId = null, returnToYouGavePartyId = screen.partyId))
                                 },
-                                onAddItemizedSale = { customerName, total, note, deductions, deduct, billItems, createBill ->
+                                onAddItemizedSale = { customerName, total, note, deductions, deduct, billItems, createBill, paymentAccount ->
                                     viewModel.addItemizedGaveTransaction(
                                         partyId = screen.partyId,
                                         customerName = customerName,
@@ -358,7 +378,8 @@ fun DigitalKhataApp(
                                         deductions = deductions,
                                         deductFromStock = deduct,
                                         billItems = billItems,
-                                        createBill = createBill
+                                        createBill = createBill,
+                                        paymentAccount = paymentAccount
                                     )
                                 },
                                 onAddItemizedPurchase = { supplierName, total, note, additions, addToStock, billItems, createBill ->
@@ -373,6 +394,10 @@ fun DigitalKhataApp(
                                         createBill = createBill
                                     )
                                 },
+                                onAddPaymentAccount = viewModel::addPaymentAccount,
+                                onUpdatePaymentAccount = viewModel::updatePaymentAccount,
+                                onDeletePaymentAccount = viewModel::deletePaymentAccount,
+                                onShowMessage = viewModel::showMessage,
                                 onAddTransaction = { amt, type, note ->
                                     viewModel.addPartyTransaction(screen.partyId, amt, type, note)
                                 },
@@ -465,6 +490,7 @@ fun DigitalKhataApp(
                         is Screen.BillBook -> BillBookScreen(
                             activeBusiness = activeBusiness,
                             bills = bills,
+                            paidBillIds = paidBillIds,
                             onBack = viewModel::popBack,
                             onCreateBill = { viewModel.navigate(Screen.BillEditor(null)) },
                             onOpenBill = { id -> viewModel.navigate(Screen.BillPreview(id)) }
@@ -474,6 +500,10 @@ fun DigitalKhataApp(
                             BillEditorScreen(
                                 existingBill = existing,
                                 parties = partiesRaw,
+                                ownPaymentAccounts = ownPaymentAccounts,
+                                onAddOwnPaymentAccount = { bank, holder, number ->
+                                    viewModel.addPaymentAccount(null, bank, holder, number)
+                                },
                                 loadItems = viewModel::loadBillItemsOnce,
                                 onBack = viewModel::popBack,
                                 onSave = viewModel::saveBill
@@ -481,10 +511,35 @@ fun DigitalKhataApp(
                         }
                         is Screen.BillPreview -> {
                             val bill = bills.firstOrNull { it.id == screen.billId }
+                            val supplierAccounts = remember(allPaymentAccounts, bill?.partyId) {
+                                bill?.partyId?.let { pid -> allPaymentAccounts.filter { it.partyId == pid } }.orEmpty()
+                            }
+                            val pendingBillAmount = remember(bill, partiesRaw, allPartyTransactions, bills) {
+                                if (bill == null || bill.partyId == null) 0.0
+                                else {
+                                    val party = partiesRaw.firstOrNull { it.id == bill.partyId }
+                                    val partyTxs = allPartyTransactions.filter { it.partyId == bill.partyId }
+                                    val partyBills = bills.filter { it.partyId == bill.partyId }
+                                    BillPaymentStatusHelper.computePendingAmountForBill(bill, party, partyTxs, partyBills)
+                                }
+                            }
+                            val isSupplierParty = remember(bill, partiesRaw) {
+                                bill?.partyId?.let { pid -> partiesRaw.firstOrNull { it.id == pid }?.type == PartyType.SUPPLIER } ?: false
+                            }
                             BillPreviewScreen(
                                 bill = bill,
                                 activeBusiness = activeBusiness,
                                 itemsFlow = viewModel.itemsForBill(screen.billId),
+                                isPaid = screen.billId in paidBillIds,
+                                isSupplierParty = isSupplierParty,
+                                pendingAmount = pendingBillAmount,
+                                supplierPaymentAccounts = supplierAccounts,
+                                ownPaymentAccounts = ownPaymentAccounts,
+                                onAddPaymentAccount = viewModel::addPaymentAccount,
+                                onUpdatePaymentAccount = viewModel::updatePaymentAccount,
+                                onDeletePaymentAccount = viewModel::deletePaymentAccount,
+                                onUpdateBillPaymentAccount = viewModel::updateBillPaymentAccount,
+                                onMarkAsPaid = viewModel::markBillAsPaid,
                                 onBack = viewModel::popBack,
                                 onEdit = { id -> viewModel.navigate(Screen.BillEditor(id)) },
                                 onDelete = viewModel::deleteBill,
@@ -609,6 +664,22 @@ fun DigitalKhataApp(
                 viewModel.addBusiness(name, owner, phone, addr, cat)
                 showAddBusinessDialog = false
             }
+        )
+    }
+
+    if (showOwnAccountsSheet) {
+        ManagePaymentAccountsSheet(
+            title = "My Payment Accounts",
+            subtitle = "Choose from these accounts on customer bills",
+            accounts = ownPaymentAccounts,
+            allowEditDelete = true,
+            onAddAccount = { bank, holder, number ->
+                viewModel.addPaymentAccount(null, bank, holder, number)
+            },
+            onUpdateAccount = viewModel::updatePaymentAccount,
+            onDeleteAccount = viewModel::deletePaymentAccount,
+            onCopied = viewModel::showMessage,
+            onDismiss = { showOwnAccountsSheet = false }
         )
     }
 }

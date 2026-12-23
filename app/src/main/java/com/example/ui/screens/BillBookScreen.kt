@@ -25,9 +25,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.BillEntity
 import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
+import com.example.data.displayCode
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataPillFab
@@ -73,6 +76,7 @@ import com.example.util.ShareAndPdfHelper
 fun BillBookScreen(
     activeBusiness: BusinessEntity?,
     bills: List<BillEntity>,
+    paidBillIds: Set<Long> = emptySet(),
     onBack: () -> Unit,
     onCreateBill: () -> Unit,
     onOpenBill: (Long) -> Unit
@@ -85,18 +89,25 @@ fun BillBookScreen(
     var endDate by remember { mutableStateOf<Long?>(null) }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
-    var paymentFilter by remember { mutableStateOf("ALL") } // ALL, CASH_IN, CREDIT
+    var paymentFilter by remember { mutableStateOf("ALL") } // ALL, PENDING, PAID, CASH_IN, CREDIT, PURCHASE, PAYMENT_REQUEST
     var showFilterDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(bills, searchQuery, startDate, endDate, paymentFilter) {
+    val filtered = remember(bills, paidBillIds, searchQuery, startDate, endDate, paymentFilter) {
         bills.filter { bill ->
-            val matchQuery = searchQuery.isBlank() ||
-                "bill# ${bill.billNumber}".contains(searchQuery.trim().lowercase()) ||
-                bill.customerName.lowercase().contains(searchQuery.trim().lowercase()) ||
-                bill.notes.lowercase().contains(searchQuery.trim().lowercase())
+            val q = searchQuery.trim().lowercase()
+            val matchQuery = q.isBlank() ||
+                bill.displayCode(false).lowercase().contains(q) ||
+                bill.displayCode(true).lowercase().contains(q) ||
+                bill.customerName.lowercase().contains(q) ||
+                bill.notes.lowercase().contains(q)
             val matchStart = startDate == null || bill.timestamp >= Formatters.startOfDay(startDate!!)
             val matchEnd = endDate == null || bill.timestamp <= Formatters.startOfDay(endDate!!) + 86_399_999L
-            val matchPay = paymentFilter == "ALL" || bill.paymentMode == paymentFilter
+            val matchPay = when (paymentFilter) {
+                "ALL" -> true
+                "PENDING" -> bill.id !in paidBillIds
+                "PAID" -> bill.id in paidBillIds
+                else -> bill.paymentMode == paymentFilter
+            }
             matchQuery && matchStart && matchEnd && matchPay
         }
     }
@@ -209,7 +220,7 @@ fun BillBookScreen(
                         summaryLine = "Total Bills: ${filtered.size}  |  Total Sales: ${Formatters.formatRs(totalSale)}",
                         headers = listOf("Bill #", "Date", "Customer", "Amount"),
                         rows = filtered.map {
-                            listOf("Bill# ${it.billNumber}", Formatters.formatDateOnly(it.timestamp), it.customerName.ifBlank { "Walk-in" }, Formatters.formatRs(it.grandTotal))
+                            listOf(it.displayCode(), Formatters.formatDateOnly(it.timestamp), it.customerName.ifBlank { "Walk-in" }, Formatters.formatRs(it.grandTotal))
                         }
                     )
                 }
@@ -225,101 +236,52 @@ fun BillBookScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
+                val pendingBills = remember(filtered, paidBillIds) {
+                    filtered.filter { it.id !in paidBillIds }
+                }
+                val paidBills = remember(filtered, paidBillIds) {
+                    filtered.filter { it.id in paidBillIds }
+                }
+
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
-                    items(filtered, key = { it.id }) { bill ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .clickable { onOpenBill(bill.id) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Bill# ${bill.billNumber}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = Formatters.formatDateTime(bill.timestamp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.khataColors.textMuted
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (bill.customerName.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color.Transparent,
-                                            border = BorderStroke(1.dp, KhataRed.copy(alpha = 0.6f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Filled.Person, contentDescription = null, tint = KhataRed, modifier = Modifier.size(12.dp))
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                Text(bill.customerName, style = MaterialTheme.typography.labelSmall.copy(color = KhataRed))
-                                            }
-                                        }
-                                    }
-                                    if (bill.paymentMode == BillPaymentMode.CASH_IN) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = KhataGreen
-                                        ) {
-                                            Text(
-                                                "Cash In",
-                                                style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    } else if (bill.paymentMode == BillPaymentMode.CREDIT) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = BrandOrange.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                "Credit",
-                                                style = MaterialTheme.typography.labelSmall.copy(color = BrandOrange, fontWeight = FontWeight.SemiBold),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    } else if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = KhataRed.copy(alpha = 0.12f)
-                                        ) {
-                                            Text(
-                                                "Payment Due",
-                                                style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.SemiBold),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    } else if (bill.paymentMode == BillPaymentMode.PURCHASE) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = KhataGreen.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                "Purchase",
-                                                style = MaterialTheme.typography.labelSmall.copy(color = KhataGreen, fontWeight = FontWeight.SemiBold),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                text = Formatters.formatRs(bill.grandTotal),
-                                style = MaterialTheme.typography.titleMedium.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                    if (pendingBills.isNotEmpty()) {
+                        item(key = "bills_section_pending") {
+                            BillSectionHeader(
+                                title = "Pending",
+                                count = pendingBills.size,
+                                accentColor = KhataRed,
+                                bgColor = MaterialTheme.khataColors.redSoft,
+                                isPending = true
                             )
                         }
-                        HorizontalDivider(color = MaterialTheme.khataColors.divider)
+                        items(pendingBills, key = { it.id }) { bill ->
+                            BillListRow(bill = bill, isPaid = false, onClick = { onOpenBill(bill.id) })
+                            HorizontalDivider(color = MaterialTheme.khataColors.divider)
+                        }
+                    }
+
+                    if (paidBills.isNotEmpty()) {
+                        if (pendingBills.isNotEmpty()) {
+                            item(key = "bills_spacer_paid") {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
+                        item(key = "bills_section_paid") {
+                            BillSectionHeader(
+                                title = "Paid",
+                                count = paidBills.size,
+                                accentColor = KhataGreen,
+                                bgColor = MaterialTheme.khataColors.greenSoft,
+                                isPending = false
+                            )
+                        }
+                        items(paidBills, key = { it.id }) { bill ->
+                            BillListRow(bill = bill, isPaid = true, onClick = { onOpenBill(bill.id) })
+                            HorizontalDivider(color = MaterialTheme.khataColors.divider)
+                        }
                     }
                 }
             }
@@ -373,6 +335,8 @@ fun BillBookScreen(
                 Column {
                     listOf(
                         "ALL" to "All bills",
+                        "PENDING" to "Pending only",
+                        "PAID" to "Paid only",
                         BillPaymentMode.CASH_IN to "Cash In",
                         BillPaymentMode.CREDIT to "Credit",
                         BillPaymentMode.PURCHASE to "Purchase",
@@ -390,6 +354,136 @@ fun BillBookScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun BillSectionHeader(
+    title: String,
+    count: Int,
+    accentColor: Color,
+    bgColor: Color,
+    isPending: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bgColor)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (isPending) Icons.Filled.Schedule else Icons.Filled.CheckCircle,
+            contentDescription = title,
+            tint = accentColor,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = accentColor.copy(alpha = 0.14f)
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                ),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BillListRow(
+    bill: BillEntity,
+    isPaid: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = bill.displayCode(),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = Formatters.formatDateTime(bill.timestamp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.khataColors.textMuted
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (bill.customerName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, KhataRed.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Person, contentDescription = null, tint = KhataRed, modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(bill.customerName, style = MaterialTheme.typography.labelSmall.copy(color = KhataRed))
+                        }
+                    }
+                }
+                if (isPaid) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = KhataGreen
+                    ) {
+                        Text(
+                            text = if (bill.paymentMode == BillPaymentMode.CASH_IN) "Cash In · Paid" else "Paid",
+                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        )
+                    }
+                } else {
+                    val label = when (bill.paymentMode) {
+                        BillPaymentMode.CREDIT -> "Credit"
+                        BillPaymentMode.PAYMENT_REQUEST -> "Payment Due"
+                        BillPaymentMode.PURCHASE -> "Purchase"
+                        else -> "Pending"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = KhataRed.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = if (label == "Pending") "Pending" else "$label · Pending",
+                            style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = Formatters.formatRs(bill.grandTotal),
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = if (isPaid) KhataGreen else KhataRed,
+                fontWeight = FontWeight.Bold
+            )
         )
     }
 }

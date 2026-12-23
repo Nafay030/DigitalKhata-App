@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,12 +63,14 @@ import com.example.data.PartyEntity
 import com.example.data.PartyTransactionEntity
 import com.example.data.PartyTxType
 import com.example.data.PartyType
+import com.example.data.PaymentAccountEntity
 import com.example.data.StockItemEntity
 import com.example.ui.components.AmountNoteDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DualBottomActionButtons
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGradientHeader
+import com.example.ui.components.ManagePaymentAccountsSheet
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
@@ -83,7 +88,10 @@ fun PartyDetailScreen(
     activeBusiness: BusinessEntity?,
     stockItems: List<StockItemEntity>,
     allIngredients: List<ItemIngredientEntity>,
+    partyPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
+    ownPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
     bills: List<BillEntity>,
+    paidBillIds: Set<Long> = emptySet(),
     reopenYouGaveSheet: Boolean,
     onConsumedReopenSheet: () -> Unit,
     transactionsFlow: Flow<List<PartyTransactionEntity>>,
@@ -97,7 +105,8 @@ fun PartyDetailScreen(
         deductions: List<Triple<StockItemEntity, Double, Double>>,
         deductFromStock: Boolean,
         billItems: List<BillItemEntity>,
-        createBill: Boolean
+        createBill: Boolean,
+        paymentAccount: PaymentAccountEntity?
     ) -> Unit,
     onAddItemizedPurchase: (
         supplierName: String,
@@ -108,6 +117,10 @@ fun PartyDetailScreen(
         billItems: List<BillItemEntity>,
         createBill: Boolean
     ) -> Unit,
+    onAddPaymentAccount: (partyId: Long?, bankName: String, holderName: String, accountNumber: String) -> Unit = { _, _, _, _ -> },
+    onUpdatePaymentAccount: (PaymentAccountEntity) -> Unit = {},
+    onDeletePaymentAccount: (PaymentAccountEntity) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     onAddTransaction: (amount: Double, type: String, note: String) -> Unit,
     onUpdateTransaction: (PartyTransactionEntity) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
@@ -135,6 +148,7 @@ fun PartyDetailScreen(
     var editingTx by remember { mutableStateOf<PartyTransactionEntity?>(null) }
     var showEditPartyDialog by remember { mutableStateOf(false) }
     var showDeletePartyConfirm by remember { mutableStateOf(false) }
+    var showPaymentAccountsSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(reopenYouGaveSheet) {
         if (reopenYouGaveSheet && !isBank) {
@@ -186,6 +200,14 @@ fun PartyDetailScreen(
             title = if (isBank && party.accountNumber.isNotBlank()) "${party.name} (${party.accountNumber})" else party.name,
             onBack = onBack,
             actions = {
+                if (!isBank) {
+                    IconButton(
+                        onClick = { showPaymentAccountsSheet = true },
+                        modifier = Modifier.testTag("party_payment_accounts_button")
+                    ) {
+                        Icon(Icons.Filled.AccountBalance, contentDescription = "Payment accounts", tint = Color.White)
+                    }
+                }
                 IconButton(onClick = {
                     val statement = buildString {
                         append("${activeBusiness?.name ?: "Digital Khata"} - Ledger Statement\n")
@@ -376,12 +398,26 @@ fun PartyDetailScreen(
                                     )
                                 }
                                 if (linkedBillId != null) {
+                                    val isBillPaid = linkedBillId in paidBillIds
                                     Icon(
                                         imageVector = Icons.Filled.ReceiptLong,
                                         contentDescription = "Bill attached",
-                                        tint = BrandOrange,
+                                        tint = if (isBillPaid) KhataGreen else BrandOrange,
                                         modifier = Modifier.size(14.dp)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isBillPaid) MaterialTheme.khataColors.greenSoft else MaterialTheme.khataColors.redSoft
+                                    ) {
+                                        Text(
+                                            text = if (isBillPaid) "Paid" else "Pending",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isBillPaid) KhataGreen else KhataRed
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -438,11 +474,15 @@ fun PartyDetailScreen(
             stockItems = stockItems,
             allIngredients = allIngredients,
             isSupplierPurchase = isSupplier,
+            ownPaymentAccounts = ownPaymentAccounts,
+            onAddOwnPaymentAccount = { bank, holder, number ->
+                onAddPaymentAccount(null, bank, holder, number)
+            },
             onCreateNewItem = {
                 showYouGaveItemsSheet = false
                 onCreateNewItem()
             },
-            onSaveItemizedSale = { total, note, itemsSelected, updateStock ->
+            onSaveItemizedSale = { total, note, itemsSelected, updateStock, paymentAccount ->
                 val billItems = itemsSelected.map { (item, qty, rate) ->
                     val unitShort = item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }
                     BillItemEntity(
@@ -456,11 +496,11 @@ fun PartyDetailScreen(
                 if (isSupplier) {
                     onAddItemizedPurchase(party.name, total, note, itemsSelected, updateStock, billItems, true)
                 } else {
-                    onAddItemizedSale(party.name, total, note, itemsSelected, updateStock, billItems, true)
+                    onAddItemizedSale(party.name, total, note, itemsSelected, updateStock, billItems, true, paymentAccount)
                 }
                 showYouGaveItemsSheet = false
             },
-            onSaveManualAmount = { amt, note ->
+            onSaveManualAmount = { amt, note, paymentAccount ->
                 val billItem = BillItemEntity(
                     billId = 0,
                     description = note.trim().ifBlank { if (isSupplier) "Purchase / Goods" else "Sale / Goods" },
@@ -471,11 +511,27 @@ fun PartyDetailScreen(
                 if (isSupplier) {
                     onAddItemizedPurchase(party.name, amt, note, emptyList(), false, listOf(billItem), true)
                 } else {
-                    onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
+                    onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true, paymentAccount)
                 }
                 showYouGaveItemsSheet = false
             },
             onDismiss = { showYouGaveItemsSheet = false }
+        )
+    }
+
+    if (showPaymentAccountsSheet && !isBank) {
+        ManagePaymentAccountsSheet(
+            title = "${party.name}'s Accounts",
+            subtitle = "Tap Copy on any account number to send payment",
+            accounts = partyPaymentAccounts,
+            allowEditDelete = true,
+            onAddAccount = { bank, holder, number ->
+                onAddPaymentAccount(party.id, bank, holder, number)
+            },
+            onUpdateAccount = onUpdatePaymentAccount,
+            onDeleteAccount = onDeletePaymentAccount,
+            onCopied = onShowMessage,
+            onDismiss = { showPaymentAccountsSheet = false }
         )
     }
 
@@ -527,6 +583,23 @@ fun PartyDetailScreen(
                         OutlinedTextField(value = acc, onValueChange = { acc = it }, label = { Text("Account Number") }, singleLine = true)
                     } else {
                         OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone Number") }, singleLine = true)
+                        OutlinedButton(
+                            onClick = {
+                                showEditPartyDialog = false
+                                showPaymentAccountsSheet = true
+                            },
+                            border = BorderStroke(1.dp, BrandOrange),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Filled.AccountBalance, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Payment Accounts (${partyPaymentAccounts.size})",
+                                color = BrandOrange,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             },

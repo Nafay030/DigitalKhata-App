@@ -25,6 +25,7 @@ import com.example.data.BillEntity
 import com.example.data.BillItemEntity
 import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
+import com.example.data.displayCode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -373,7 +374,7 @@ object ShareAndPdfHelper {
         FileOutputStream(file).use { pdf.writeTo(it) }
         pdf.close()
 
-        shareFile(context, file, "application/pdf", "Share Invoice #${bill.billNumber}")
+        shareFile(context, file, "application/pdf", "Share ${bill.displayCode()}")
     }
 
     private fun invoiceAccentColor(colorIndex: Int): Int {
@@ -389,7 +390,9 @@ object ShareAndPdfHelper {
     fun renderInvoiceBitmap(
         business: BusinessEntity,
         bill: BillEntity,
-        items: List<BillItemEntity>
+        items: List<BillItemEntity>,
+        isPaid: Boolean = false,
+        isSupplierParty: Boolean = false
     ): Bitmap {
         val width = 1080
         val padX = 72f
@@ -495,12 +498,22 @@ object ShareAndPdfHelper {
             ).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         } else null
 
+        val isPurchaseBill = bill.paymentMode == BillPaymentMode.PURCHASE
+        val isTotalBill = bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST
+        val isSupplierBill = isPurchaseBill || (isTotalBill && isSupplierParty)
+        val hasPaymentBox = !isSupplierBill &&
+            (bill.paymentBankName.isNotBlank() || bill.paymentAccountNumber.isNotBlank())
+        val paymentLinesCount = (if (bill.paymentBankName.isNotBlank()) 1 else 0) +
+            (if (bill.paymentAccountTitle.isNotBlank()) 1 else 0) +
+            (if (bill.paymentAccountNumber.isNotBlank()) 1 else 0)
+        val paymentBoxHeight = if (hasPaymentBox) (58f + paymentLinesCount * 34f + 26f) else 0f
+
         val headerHeight = 250f +
             (if (business.phone.isNotBlank()) 34f else 0f) +
             (if (business.address.isNotBlank()) 34f else 0f)
         val rowsHeight = if (items.isEmpty()) 90f else itemLayouts.sumOf { (it.height + 48).toDouble() }.toFloat()
         val notesBlockHeight = if (notesLayout != null) notesLayout.height + 48f else 0f
-        val totalsBlockHeight = maxOf(210f, notesBlockHeight) + 96f
+        val totalsBlockHeight = 210f + notesBlockHeight + paymentBoxHeight + 96f
         val contentTotalHeight = (72f + headerHeight + 130f + 68f + rowsHeight + 80f + totalsBlockHeight + 60f).toInt()
         // Keep full clean A4-like vertical bill proportion (1080 x 1528 minimum)
         val height = maxOf(1528, contentTotalHeight)
@@ -510,22 +523,41 @@ object ShareAndPdfHelper {
         canvas.drawColor(Color.WHITE)
 
         var y = 126f
-        val isPurchaseBill = bill.paymentMode == BillPaymentMode.PURCHASE
-        canvas.drawText(if (isPurchaseBill) "PURCHASE BILL" else "INVOICE", padX, y, titlePaint)
-        canvas.drawText("Bill #${bill.billNumber}", width - padX, y - 24f, rightBold)
+        val docHeading = when {
+            isTotalBill && isSupplierBill -> "TOTAL PURCHASE"
+            isTotalBill -> "TOTAL BILL"
+            isPurchaseBill -> "PURCHASE BILL"
+            else -> "INVOICE"
+        }
+        canvas.drawText(docHeading, padX, y, titlePaint)
+        canvas.drawText(bill.displayCode(), width - padX, y - 24f, rightBold)
         canvas.drawText(Formatters.formatDateOnly(bill.timestamp), width - padX, y + 12f, rightSub)
         canvas.drawText(Formatters.formatTimeOnly(bill.timestamp), width - padX, y + 42f, rightMuted)
 
-        val statusLabel = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
-            "PAYMENT DUE"
-        } else {
-            bill.paymentMode.replace("_", " ")
+        val showPaidBadge = isPaid && bill.paymentMode != BillPaymentMode.CASH_IN
+        val statusLabel = when {
+            showPaidBadge -> "PAID"
+            bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST -> "PAYMENT DUE"
+            else -> bill.paymentMode.replace("_", " ")
         }
         val badgeWidth = badgeTextPaint.measureText(statusLabel) + 40f
         val badgeRect = RectF(width - padX - badgeWidth, y + 60f, width - padX, y + 102f)
-        canvas.drawRoundRect(badgeRect, 12f, 12f, headerBgPaint)
-        canvas.drawRoundRect(badgeRect, 12f, 12f, badgeBorderPaint)
-        canvas.drawText(statusLabel, badgeRect.centerX(), badgeRect.centerY() + 7f, badgeTextPaint)
+        if (showPaidBadge) {
+            val paidBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E6F7F0") }
+            val paidBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0EA96B")
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+            val paidTextPaint = Paint(badgeTextPaint).apply { color = Color.parseColor("#067647") }
+            canvas.drawRoundRect(badgeRect, 12f, 12f, paidBgPaint)
+            canvas.drawRoundRect(badgeRect, 12f, 12f, paidBorderPaint)
+            canvas.drawText(statusLabel, badgeRect.centerX(), badgeRect.centerY() + 7f, paidTextPaint)
+        } else {
+            canvas.drawRoundRect(badgeRect, 12f, 12f, headerBgPaint)
+            canvas.drawRoundRect(badgeRect, 12f, 12f, badgeBorderPaint)
+            canvas.drawText(statusLabel, badgeRect.centerX(), badgeRect.centerY() + 7f, badgeTextPaint)
+        }
 
         y += 54f
         canvas.drawText(business.name.ifBlank { "My Business" }, padX, y, bizPaint)
@@ -542,9 +574,9 @@ object ShareAndPdfHelper {
         canvas.drawLine(padX, y, width - padX, y, inkRulePaint)
         y += 44f
 
-        canvas.drawText(if (isPurchaseBill) "PURCHASE FROM" else "BILL TO", padX, y, labelPaint)
+        canvas.drawText(if (isSupplierBill) "PURCHASE FROM" else "BILL TO", padX, y, labelPaint)
         y += 36f
-        canvas.drawText(bill.customerName.ifBlank { if (isPurchaseBill) "Supplier" else "Walk-in Customer" }, padX, y, bizPaint)
+        canvas.drawText(bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" }, padX, y, bizPaint)
         y += 50f
 
         // Clean light-gray table header
@@ -598,6 +630,28 @@ object ShareAndPdfHelper {
             blockY += notesLayout.height + 32f
         }
 
+        if (hasPaymentBox) {
+            val boxH = 54f + paymentLinesCount * 34f
+            val boxRect = RectF(padX, blockY, width - padX, blockY + boxH)
+            canvas.drawRoundRect(boxRect, 12f, 12f, headerBgPaint)
+            canvas.drawRoundRect(boxRect, 12f, 12f, badgeBorderPaint)
+            var py = blockY + 34f
+            canvas.drawText("PAYMENT DETAILS", padX + 22f, py, labelPaint)
+            if (bill.paymentBankName.isNotBlank()) {
+                py += 34f
+                canvas.drawText(bill.paymentBankName, padX + 22f, py, boldPaint)
+            }
+            if (bill.paymentAccountTitle.isNotBlank()) {
+                py += 32f
+                canvas.drawText(bill.paymentAccountTitle, padX + 22f, py, subPaint)
+            }
+            if (bill.paymentAccountNumber.isNotBlank()) {
+                py += 34f
+                canvas.drawText(bill.paymentAccountNumber, padX + 22f, py, boldPaint)
+            }
+            blockY += boxH + 34f
+        }
+
         // Full-width totals block matching the on-screen bill preview
         val totalsStartY = blockY + 16f
         var rightY = totalsStartY
@@ -635,7 +689,11 @@ object ShareAndPdfHelper {
         canvas.drawLine(padX, rightY, width - padX, rightY, inkRulePaint)
         rightY += 50f
         canvas.drawText(
-            if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Balance Due" else "Grand Total",
+            when {
+                bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST && isPaid -> "Total Paid"
+                bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST -> "Balance Due"
+                else -> "Grand Total"
+            },
             padX,
             rightY,
             totalPaint
@@ -653,9 +711,11 @@ object ShareAndPdfHelper {
     fun invoiceImageBytes(
         business: BusinessEntity,
         bill: BillEntity,
-        items: List<BillItemEntity>
+        items: List<BillItemEntity>,
+        isPaid: Boolean = false,
+        isSupplierParty: Boolean = false
     ): ByteArray {
-        val bitmap = renderInvoiceBitmap(business, bill, items)
+        val bitmap = renderInvoiceBitmap(business, bill, items, isPaid, isSupplierParty)
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         bitmap.recycle()
@@ -666,10 +726,13 @@ object ShareAndPdfHelper {
         context: Context,
         business: BusinessEntity,
         bill: BillEntity,
-        items: List<BillItemEntity>
+        items: List<BillItemEntity>,
+        isPaid: Boolean = false,
+        isSupplierParty: Boolean = false
     ): File {
-        val bytes = invoiceImageBytes(business, bill, items)
-        val file = File(sharedDir(context), "invoice_${bill.billNumber}.png")
+        val bytes = invoiceImageBytes(business, bill, items, isPaid, isSupplierParty)
+        val filePrefix = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "total" else "invoice"
+        val file = File(sharedDir(context), "${filePrefix}_${bill.billNumber}.png")
         file.writeBytes(bytes)
         return file
     }
@@ -686,11 +749,14 @@ object ShareAndPdfHelper {
         context: Context,
         business: BusinessEntity,
         bill: BillEntity,
-        items: List<BillItemEntity>
+        items: List<BillItemEntity>,
+        isPaid: Boolean = false,
+        isSupplierParty: Boolean = false
     ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val bytes = invoiceImageBytes(business, bill, items)
-        val fileName = "DigitalKhata_Invoice_${bill.billNumber}_${System.currentTimeMillis() % 10000}.png"
+        val bytes = invoiceImageBytes(business, bill, items, isPaid, isSupplierParty)
+        val fileLabel = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Total" else "Invoice"
+        val fileName = "DigitalKhata_${fileLabel}_${bill.billNumber}_${System.currentTimeMillis() % 10000}.png"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")

@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -79,10 +82,16 @@ import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
 import com.example.data.PartyEntity
 import com.example.data.PartyType
+import com.example.data.PaymentAccountEntity
+import com.example.data.displayCode
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.KhataGreenButtonBrush
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataHorizontalBrush
+import com.example.ui.components.ManagePaymentAccountsSheet
+import com.example.ui.components.SelectReceivingAccountSheet
+import com.example.ui.components.SelectedReceivingAccountRow
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
@@ -110,6 +119,8 @@ private data class DraftLineItem(
 fun BillEditorScreen(
     existingBill: BillEntity?,
     parties: List<PartyEntity>,
+    ownPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
+    onAddOwnPaymentAccount: (bankName: String, holderName: String, accountNumber: String) -> Unit = { _, _, _ -> },
     loadItems: suspend (Long) -> List<BillItemEntity>,
     onBack: () -> Unit,
     onSave: (
@@ -124,7 +135,8 @@ fun BillEditorScreen(
         terms: String,
         colorIndex: Int,
         timestamp: Long,
-        syncToCashOrParty: Boolean
+        syncToCashOrParty: Boolean,
+        paymentAccount: PaymentAccountEntity?
     ) -> Unit
 ) {
     BackHandler { onBack() }
@@ -136,10 +148,52 @@ fun BillEditorScreen(
 
     var taxText by remember { mutableStateOf(existingBill?.let { if (it.taxPercent > 0) Formatters.formatQty(it.taxPercent) else "" } ?: "") }
     var discountText by remember { mutableStateOf(existingBill?.let { if (it.discountPercent > 0) Formatters.formatQty(it.discountPercent) else "" } ?: "") }
-    var paymentMode by remember { mutableStateOf(existingBill?.paymentMode ?: BillPaymentMode.CASH_IN) }
+    var paymentMode by remember {
+        mutableStateOf(
+            existingBill?.paymentMode?.takeUnless { it == BillPaymentMode.CASH_IN }
+                ?: BillPaymentMode.CREDIT
+        )
+    }
     var notes by remember { mutableStateOf(existingBill?.notes ?: "") }
     var syncLedger by remember { mutableStateOf(existingBill == null) }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    var userClearedAccount by remember(existingBill?.id) {
+        mutableStateOf(
+            existingBill != null &&
+                existingBill.paymentAccountNumber.isBlank() &&
+                existingBill.paymentBankName.isBlank()
+        )
+    }
+    var selectedAccountId by remember(existingBill?.id) {
+        mutableStateOf(
+            if (existingBill != null) {
+                if (existingBill.paymentAccountNumber.isBlank() && existingBill.paymentBankName.isBlank()) null
+                else ownPaymentAccounts.firstOrNull {
+                    it.accountNumber == existingBill.paymentAccountNumber && it.bankName == existingBill.paymentBankName
+                }?.id
+            } else {
+                ownPaymentAccounts.firstOrNull()?.id
+            }
+        )
+    }
+    LaunchedEffect(existingBill?.id, ownPaymentAccounts) {
+        if (!userClearedAccount && selectedAccountId == null) {
+            selectedAccountId = if (existingBill != null) {
+                ownPaymentAccounts.firstOrNull {
+                    it.accountNumber == existingBill.paymentAccountNumber && it.bankName == existingBill.paymentBankName
+                }?.id
+            } else {
+                ownPaymentAccounts.firstOrNull()?.id
+            }
+        }
+    }
+    var showAccountPicker by remember { mutableStateOf(false) }
+    val selectedPaymentAccount = remember(ownPaymentAccounts, selectedAccountId, userClearedAccount) {
+        if (userClearedAccount) null
+        else ownPaymentAccounts.firstOrNull { it.id == selectedAccountId }
+            ?: if (existingBill == null) ownPaymentAccounts.firstOrNull() else null
+    }
 
     val lines = remember { mutableStateListOf(DraftLineItem()) }
 
@@ -162,7 +216,7 @@ fun BillEditorScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         KhataGradientHeader(
-            title = if (existingBill == null) "Create Digital Bill" else "Edit Bill #${existingBill.billNumber}",
+            title = if (existingBill == null) "Create Digital Bill" else "Edit ${existingBill.displayCode()}",
             onBack = onBack,
             bottomPadding = 16.dp
         )
@@ -183,7 +237,7 @@ fun BillEditorScreen(
                                     customerName = it
                                     selectedPartyId = null
                                 },
-                                label = { Text("Customer Name (or pick below)") },
+                                label = { Text("Customer / Supplier Name (or pick)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -195,10 +249,21 @@ fun BillEditorScreen(
                                 DropdownMenu(expanded = showCustomerMenu, onDismissRequest = { showCustomerMenu = false }) {
                                     customers.forEach { p ->
                                         DropdownMenuItem(
-                                            text = { Text(p.name) },
+                                            text = {
+                                                Text(
+                                                    if (p.type == PartyType.SUPPLIER) "${p.name} (Supplier)" else p.name
+                                                )
+                                            },
                                             onClick = {
                                                 customerName = p.name
                                                 selectedPartyId = p.id
+                                                if (existingBill == null || existingBill.paymentMode != BillPaymentMode.PAYMENT_REQUEST) {
+                                                    paymentMode = if (p.type == PartyType.SUPPLIER) {
+                                                        BillPaymentMode.PURCHASE
+                                                    } else {
+                                                        BillPaymentMode.CREDIT
+                                                    }
+                                                }
                                                 showCustomerMenu = false
                                             }
                                         )
@@ -207,40 +272,27 @@ fun BillEditorScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(BillPaymentMode.CASH_IN to "Cash In (Paid)", BillPaymentMode.CREDIT to "Credit (Ledger)").forEach { (mode, label) ->
-                                val active = paymentMode == mode
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (active) (if (mode == BillPaymentMode.CASH_IN) KhataGreen else BrandOrange) else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).clickable { paymentMode = mode }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            label,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                color = if (active) Color.White else MaterialTheme.khataColors.textSecondary,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (existingBill == null) {
+                        if (existingBill == null && selectedPartyId != null) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.clickable { syncLedger = !syncLedger }
                             ) {
                                 Checkbox(checked = syncLedger, onCheckedChange = { syncLedger = it })
                                 Text(
-                                    text = if (paymentMode == BillPaymentMode.CASH_IN) "Also add to Cash Book automatically"
-                                    else "Also add to selected party ledger",
+                                    text = "Also add to selected party ledger",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.khataColors.textSecondary
                                 )
                             }
+                        }
+
+                        if (paymentMode != BillPaymentMode.PURCHASE) {
+                            SelectedReceivingAccountRow(
+                                selectedAccount = selectedPaymentAccount,
+                                fallbackBankName = if (!userClearedAccount) existingBill?.paymentBankName.orEmpty() else "",
+                                fallbackAccountNumber = if (!userClearedAccount) existingBill?.paymentAccountNumber.orEmpty() else "",
+                                onClick = { showAccountPicker = true }
+                            )
                         }
                     }
                 }
@@ -394,7 +446,17 @@ fun BillEditorScreen(
                                 "",
                                 0,
                                 existingBill?.timestamp ?: System.currentTimeMillis(),
-                                syncLedger
+                                syncLedger,
+                                selectedPaymentAccount ?: if (!userClearedAccount && existingBill != null &&
+                                    (existingBill.paymentAccountNumber.isNotBlank() || existingBill.paymentBankName.isNotBlank())
+                                ) {
+                                    PaymentAccountEntity(
+                                        businessId = existingBill.businessId,
+                                        bankName = existingBill.paymentBankName,
+                                        accountHolderName = existingBill.paymentAccountTitle,
+                                        accountNumber = existingBill.paymentAccountNumber
+                                    )
+                                } else null
                             )
                         }
                     },
@@ -407,6 +469,27 @@ fun BillEditorScreen(
             }
         }
     }
+
+    if (showAccountPicker) {
+        SelectReceivingAccountSheet(
+            accounts = ownPaymentAccounts,
+            selectedAccountId = selectedPaymentAccount?.id,
+            onSelect = { acct ->
+                if (acct == null) {
+                    userClearedAccount = true
+                    selectedAccountId = null
+                } else {
+                    userClearedAccount = false
+                    selectedAccountId = acct.id
+                }
+            },
+            onAddOwnAccount = { bank, holder, number ->
+                userClearedAccount = false
+                onAddOwnPaymentAccount(bank, holder, number)
+            },
+            onDismiss = { showAccountPicker = false }
+        )
+    }
 }
 
 @Composable
@@ -414,6 +497,16 @@ fun BillPreviewScreen(
     bill: BillEntity?,
     activeBusiness: BusinessEntity?,
     itemsFlow: Flow<List<BillItemEntity>>,
+    isPaid: Boolean = false,
+    isSupplierParty: Boolean = false,
+    pendingAmount: Double = bill?.grandTotal ?: 0.0,
+    supplierPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
+    ownPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
+    onAddPaymentAccount: (partyId: Long?, bankName: String, holderName: String, accountNumber: String) -> Unit = { _, _, _, _ -> },
+    onUpdatePaymentAccount: (PaymentAccountEntity) -> Unit = {},
+    onDeletePaymentAccount: (PaymentAccountEntity) -> Unit = {},
+    onUpdateBillPaymentAccount: (BillEntity, PaymentAccountEntity?) -> Unit = { _, _ -> },
+    onMarkAsPaid: (BillEntity) -> Unit = {},
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
     onDelete: (Long) -> Unit,
@@ -431,9 +524,15 @@ fun BillPreviewScreen(
         return
     }
 
+    val isPurchaseBill = bill.paymentMode == BillPaymentMode.PURCHASE
+    val isTotalBill = bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST
+    val isSupplierBill = isPurchaseBill || (isTotalBill && isSupplierParty)
     val items by itemsFlow.collectAsState(initial = emptyList())
     val biz = activeBusiness ?: BusinessEntity(name = "Digital Khata")
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showMarkPaidConfirm by remember { mutableStateOf(false) }
+    var showSupplierPaySheet by remember { mutableStateOf(false) }
+    var showOwnAccountPicker by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
 
     // Zero-permission SAF fallback for Android 7-9 (API < 29)
@@ -443,7 +542,7 @@ fun BillPreviewScreen(
         if (uri != null) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    val bytes = ShareAndPdfHelper.invoiceImageBytes(biz, bill, items)
+                    val bytes = ShareAndPdfHelper.invoiceImageBytes(biz, bill, items, isPaid, isSupplierBill)
                     ShareAndPdfHelper.writeBytesToUri(context, uri, bytes)
                 }
                 onShowMessage(if (ok) "Bill image saved" else "Could not save bill image")
@@ -453,10 +552,22 @@ fun BillPreviewScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         KhataGradientHeader(
-            title = "Invoice #${bill.billNumber}",
+            title = when {
+                isTotalBill -> bill.displayCode()
+                isPurchaseBill -> "Purchase #${bill.billNumber}"
+                else -> "Invoice #${bill.billNumber}"
+            },
             onBack = onBack,
             bottomPadding = 16.dp,
             actions = {
+                if (!isSupplierBill) {
+                    IconButton(
+                        onClick = { showOwnAccountPicker = true },
+                        modifier = Modifier.testTag("bill_preview_account_button")
+                    ) {
+                        Icon(Icons.Filled.AccountBalance, contentDescription = "Select receiving payment account", tint = Color.White)
+                    }
+                }
                 IconButton(onClick = { onEdit(bill.id) }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit bill", tint = Color.White)
                 }
@@ -496,7 +607,12 @@ fun BillPreviewScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = if (bill.paymentMode == BillPaymentMode.PURCHASE) "PURCHASE BILL" else "INVOICE",
+                                    text = when {
+                                        isTotalBill && isSupplierBill -> "TOTAL PURCHASE"
+                                        isTotalBill -> "TOTAL BILL"
+                                        isPurchaseBill -> "PURCHASE BILL"
+                                        else -> "INVOICE"
+                                    },
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         color = BillInk,
                                         fontWeight = FontWeight.ExtraBold,
@@ -528,7 +644,7 @@ fun BillPreviewScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "Bill #${bill.billNumber}",
+                                    text = bill.displayCode(),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = BillInk
@@ -546,19 +662,20 @@ fun BillPreviewScreen(
                                     color = BillMuted
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
+                                val showPaidBadge = isPaid && bill.paymentMode != BillPaymentMode.CASH_IN
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = BillHeaderBg,
-                                    border = BorderStroke(1.dp, BillRule)
+                                    color = if (showPaidBadge) Color(0xFFE6F7F0) else BillHeaderBg,
+                                    border = BorderStroke(1.dp, if (showPaidBadge) KhataGreen else BillRule)
                                 ) {
                                     Text(
-                                        text = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
-                                            "PAYMENT DUE"
-                                        } else {
-                                            bill.paymentMode.replace("_", " ")
+                                        text = when {
+                                            showPaidBadge -> "PAID"
+                                            bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST -> "PAYMENT DUE"
+                                            else -> bill.paymentMode.replace("_", " ")
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = BillInk,
+                                            color = if (showPaidBadge) Color(0xFF067647) else BillInk,
                                             fontWeight = FontWeight.Bold
                                         ),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -572,7 +689,7 @@ fun BillPreviewScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = if (bill.paymentMode == BillPaymentMode.PURCHASE) "PURCHASE FROM" else "BILL TO",
+                            text = if (isSupplierBill) "PURCHASE FROM" else "BILL TO",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = BillMuted,
                                 fontWeight = FontWeight.Bold,
@@ -581,7 +698,7 @@ fun BillPreviewScreen(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = bill.customerName.ifBlank { if (bill.paymentMode == BillPaymentMode.PURCHASE) "Supplier" else "Walk-in Customer" },
+                            text = bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 color = BillInk
@@ -703,6 +820,57 @@ fun BillPreviewScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = BillInkSecondary
                             )
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+
+                        if (!isSupplierBill && (bill.paymentAccountNumber.isNotBlank() || bill.paymentBankName.isNotBlank())) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BillHeaderBg,
+                                border = BorderStroke(1.dp, BillRule),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showOwnAccountPicker = true }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "PAYMENT DETAILS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = BillMuted,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                    )
+                                    if (bill.paymentBankName.isNotBlank()) {
+                                        Text(
+                                            text = bill.paymentBankName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = BillInk,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                    }
+                                    if (bill.paymentAccountTitle.isNotBlank()) {
+                                        Text(
+                                            text = bill.paymentAccountTitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BillInkSecondary
+                                        )
+                                    }
+                                    if (bill.paymentAccountNumber.isNotBlank()) {
+                                        Text(
+                                            text = bill.paymentAccountNumber,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = BillInk,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
@@ -741,7 +909,11 @@ fun BillPreviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Balance Due" else "Grand Total",
+                                    when {
+                                        bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST && isPaid -> "Total Paid"
+                                        bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST -> "Balance Due"
+                                        else -> "Grand Total"
+                                    },
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         color = BillInk,
                                         fontWeight = FontWeight.Bold
@@ -780,111 +952,293 @@ fun BillPreviewScreen(
             }
         }
 
-        // Pinned bottom bar with Download and Share image bill buttons
+        // Pinned bottom bar with optional Pay (for supplier purchase bills), Download, and Share buttons
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 10.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            isExporting = true
-                            val savedPath = withContext(Dispatchers.IO) {
-                                ShareAndPdfHelper.saveInvoiceImageToGallery(context, biz, bill, items)
-                            }
-                            isExporting = false
-                            if (savedPath != null) {
-                                onShowMessage("Saved bill image to $savedPath")
-                            } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
-                                saveImageFallbackLauncher.launch("DigitalKhata_Invoice_${bill.billNumber}.png")
-                            } else {
-                                onShowMessage("Could not save bill image")
-                            }
-                        }
-                    },
-                    enabled = !isExporting,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.5.dp, BrandOrange.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("download_bill_button")
-                ) {
-                    Icon(
-                        Icons.Filled.Download,
-                        contentDescription = "Download bill image",
-                        tint = BrandOrange,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (isExporting) "Saving..." else "Download",
-                        color = BrandOrange,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            brush = KhataHorizontalBrush,
-                            alpha = if (isExporting) 0.55f else 1f
-                        )
-                        .clickable(enabled = !isExporting) {
-                            scope.launch {
-                                isExporting = true
-                                val file = withContext(Dispatchers.IO) {
-                                    ShareAndPdfHelper.prepareInvoiceImageFile(context, biz, bill, items)
-                                }
-                                isExporting = false
-                                ShareAndPdfHelper.sharePreparedFile(
-                                    context,
-                                    file,
-                                    "image/png",
-                                    "Share Bill Image #${bill.billNumber}"
+                val canMarkPaid = !isPaid && bill.partyId != null && pendingAmount > 0.01
+                if (isSupplierBill && canMarkPaid) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(KhataGreenButtonBrush)
+                                .clickable { showSupplierPaySheet = true }
+                                .testTag("pay_supplier_bill_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.AccountBalance,
+                                    contentDescription = "Pay supplier",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = "Pay",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
                                 )
                             }
                         }
-                        .testTag("share_invoice_button"),
-                    contentAlignment = Alignment.Center
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(BrandOrange)
+                                .clickable { showMarkPaidConfirm = true }
+                                .testTag("mark_bill_paid_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.CheckCircle,
+                                    contentDescription = "Mark bill as paid",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = "Mark Paid",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    }
+                } else if (isSupplierBill) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(KhataGreenButtonBrush)
+                            .clickable { showSupplierPaySheet = true }
+                            .testTag("pay_supplier_bill_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.AccountBalance,
+                                contentDescription = "Supplier payment accounts",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Pay",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                } else if (canMarkPaid) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(KhataGreenButtonBrush)
+                            .clickable { showMarkPaidConfirm = true }
+                            .testTag("mark_bill_paid_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = "Mark bill as paid",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Mark as Paid (${Formatters.formatRs(pendingAmount)})",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isExporting = true
+                                val savedPath = withContext(Dispatchers.IO) {
+                                    ShareAndPdfHelper.saveInvoiceImageToGallery(context, biz, bill, items, isPaid, isSupplierBill)
+                                }
+                                isExporting = false
+                                if (savedPath != null) {
+                                    onShowMessage("Saved bill image to $savedPath")
+                                } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+                                    saveImageFallbackLauncher.launch("DigitalKhata_Invoice_${bill.billNumber}.png")
+                                } else {
+                                    onShowMessage("Could not save bill image")
+                                }
+                            }
+                        },
+                        enabled = !isExporting,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.5.dp, BrandOrange.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("download_bill_button")
+                    ) {
                         Icon(
-                            Icons.Filled.Share,
-                            contentDescription = "Share bill image",
-                            tint = Color.White,
+                            Icons.Filled.Download,
+                            contentDescription = "Download bill image",
+                            tint = BrandOrange,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Share",
-                            color = Color.White,
+                            text = if (isExporting) "Saving..." else "Download",
+                            color = BrandOrange,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                brush = KhataHorizontalBrush,
+                                alpha = if (isExporting) 0.55f else 1f
+                            )
+                            .clickable(enabled = !isExporting) {
+                                scope.launch {
+                                    isExporting = true
+                                    val file = withContext(Dispatchers.IO) {
+                                        ShareAndPdfHelper.prepareInvoiceImageFile(context, biz, bill, items, isPaid, isSupplierBill)
+                                    }
+                                    isExporting = false
+                                    ShareAndPdfHelper.sharePreparedFile(
+                                        context,
+                                        file,
+                                        "image/png",
+                                        "Share ${bill.displayCode()}"
+                                    )
+                                }
+                            }
+                            .testTag("share_invoice_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = "Share bill image",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Share",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    if (showSupplierPaySheet && isSupplierBill) {
+        ManagePaymentAccountsSheet(
+            title = "Pay ${bill.customerName.ifBlank { "Supplier" }}",
+            subtitle = "Copy account number to send ${Formatters.formatRs(if (pendingAmount > 0.01) pendingAmount else bill.grandTotal)}",
+            accounts = supplierPaymentAccounts,
+            allowEditDelete = true,
+            onAddAccount = { bank, holder, number ->
+                bill.partyId?.let { pid ->
+                    onAddPaymentAccount(pid, bank, holder, number)
+                }
+            },
+            onUpdateAccount = onUpdatePaymentAccount,
+            onDeleteAccount = onDeletePaymentAccount,
+            onCopied = onShowMessage,
+            onDismiss = { showSupplierPaySheet = false }
+        )
+    }
+
+    if (showOwnAccountPicker && !isSupplierBill) {
+        val currentMatchId = ownPaymentAccounts.firstOrNull {
+            it.accountNumber == bill.paymentAccountNumber && it.bankName == bill.paymentBankName
+        }?.id
+        SelectReceivingAccountSheet(
+            accounts = ownPaymentAccounts,
+            selectedAccountId = currentMatchId,
+            onSelect = { acct ->
+                onUpdateBillPaymentAccount(bill, acct)
+            },
+            onAddOwnAccount = { bank, holder, number ->
+                onAddPaymentAccount(null, bank, holder, number)
+            },
+            onDismiss = { showOwnAccountPicker = false }
+        )
+    }
+
+    if (showMarkPaidConfirm) {
+        AlertDialog(
+            onDismissRequest = { showMarkPaidConfirm = false },
+            title = { Text("Mark ${if (isTotalBill) "Total" else "Bill"} as Paid?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Confirm payment of ${Formatters.formatRs(pendingAmount)} for ${bill.displayCode()}.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMarkPaidConfirm = false
+                        onMarkAsPaid(bill)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KhataGreen)
+                ) {
+                    Text("Mark Paid")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMarkPaidConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showDeleteConfirm) {
         ConfirmDeleteDialog(
-            title = "Move Bill to Bin?",
-            message = "Bill #${bill.billNumber} will be moved to the Recycle Bin.",
+            title = "Move ${bill.displayCode()} to Bin?",
+            message = "${bill.displayCode()} will be moved to the Recycle Bin.",
             onDismiss = { showDeleteConfirm = false },
             onConfirm = {
                 showDeleteConfirm = false

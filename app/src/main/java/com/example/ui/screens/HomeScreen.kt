@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,13 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -59,14 +58,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.BusinessEntity
 import com.example.data.PartyType
 import com.example.data.StockItemEntity
@@ -88,11 +84,12 @@ fun HomeScreen(
     stockItems: List<StockItemEntity>,
     monthSales: Double,
     monthExpense: Double,
-    recycleCount: Int,
+    ownAccountsCount: Int,
     isDarkMode: Boolean,
     onToggleDarkMode: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
+    onOpenMyPaymentAccounts: () -> Unit,
     onNavigate: (Screen) -> Unit
 ) {
     var showAlertsDialog by remember { mutableStateOf(false) }
@@ -223,76 +220,29 @@ fun HomeScreen(
             }
         }
 
-        // Hero Banner Card ("Manage Your Parties")
+        // Balance Snapshot Strip at top (moved up to replace the banner)
         item {
-            Box(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(152.dp)
-                    .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = BrandOrange.copy(alpha = 0.25f))
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { onNavigate(Screen.Parties(0)) }
-                    .testTag("home_hero_banner")
+                    .shadow(2.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.04f))
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onNavigate(Screen.Reports) }
+                    .testTag("home_balance_card"),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_hero_parties),
-                    contentDescription = "Manage Your Parties banner",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to Color.Transparent,
-                                0.36f to BrandOrange.copy(alpha = 0.65f),
-                                0.65f to BrandOrangeDeep.copy(alpha = 0.94f),
-                                1.0f to BrandOrangeDeep
-                            )
-                        )
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxWidth(0.62f)
-                        .padding(end = 18.dp, top = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.Center
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Manage Your Parties",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Customers, Suppliers or Bank",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 12.sp
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onNavigate(Screen.Parties(0)) }
-                            .testTag("home_view_parties_button")
-                    ) {
-                        Text(
-                            text = "View Parties",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = BrandOrangeDeep,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
-                        )
-                    }
+                    SnapshotStat("You'll Get", Formatters.formatCompactRs(totalReceive), KhataRed, Modifier.weight(1f))
+                    Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
+                    SnapshotStat("You'll Give", Formatters.formatCompactRs(totalGive), KhataGreen, Modifier.weight(1f))
+                    Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
+                    SnapshotStat("Cash", Formatters.formatCompactRs(cashInHand), if (cashInHand >= 0) KhataGreen else KhataRed, Modifier.weight(1f))
                 }
             }
         }
@@ -378,31 +328,6 @@ fun HomeScreen(
             }
         }
 
-        // Snapshot Strip showing live offline balances
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(2.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.04f))
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onNavigate(Screen.Reports) },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SnapshotStat("You'll Get", Formatters.formatCompactRs(totalReceive), KhataRed, Modifier.weight(1f))
-                    Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
-                    SnapshotStat("You'll Give", Formatters.formatCompactRs(totalGive), KhataGreen, Modifier.weight(1f))
-                    Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
-                    SnapshotStat("Cash", Formatters.formatCompactRs(cashInHand), if (cashInHand >= 0) KhataGreen else KhataRed, Modifier.weight(1f))
-                }
-            }
-        }
 
         // BUSINESS TOOLS dual colorful cards matching screenshot 2 bottom section
         item {
@@ -430,13 +355,17 @@ fun HomeScreen(
                     tag = "tool_business_card"
                 )
                 ToolGradientCard(
-                    title = "Recycle Bin",
-                    subtitle = if (recycleCount > 0) "$recycleCount deleted items" else "Restore entries",
-                    icon = Icons.Filled.DeleteOutline,
-                    brush = Brush.linearGradient(listOf(Color(0xFFFF5C6A), Color(0xFFE13A4C))),
-                    onClick = { onNavigate(Screen.RecycleBin) },
+                    title = "Payment Accounts",
+                    subtitle = when (ownAccountsCount) {
+                        0 -> "Add receiving account"
+                        1 -> "1 saved account"
+                        else -> "$ownAccountsCount saved accounts"
+                    },
+                    icon = Icons.Filled.AccountBalance,
+                    brush = Brush.linearGradient(listOf(Color(0xFF0E9F6E), Color(0xFF057A55))),
+                    onClick = onOpenMyPaymentAccounts,
                     modifier = Modifier.weight(1f),
-                    tag = "tool_recycle_bin"
+                    tag = "tool_my_payment_accounts"
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -649,7 +578,8 @@ private fun ToolGradientCard(
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     ),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,

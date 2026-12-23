@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -68,11 +69,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ItemIngredientEntity
+import com.example.data.PaymentAccountEntity
 import com.example.data.StockItemEntity
 import com.example.data.StockRecipeHelper
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGreenButtonBrush
 import com.example.ui.components.KhataRedButtonBrush
+import com.example.ui.components.SelectReceivingAccountSheet
+import com.example.ui.components.SelectedReceivingAccountRow
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
@@ -86,20 +90,36 @@ fun YouGaveItemsBottomSheet(
     stockItems: List<StockItemEntity>,
     allIngredients: List<ItemIngredientEntity> = emptyList(),
     isSupplierPurchase: Boolean = false,
+    ownPaymentAccounts: List<PaymentAccountEntity> = emptyList(),
+    onAddOwnPaymentAccount: (bankName: String, holderName: String, accountNumber: String) -> Unit = { _, _, _ -> },
     onCreateNewItem: () -> Unit,
     onSaveItemizedSale: (
         totalAmount: Double,
         note: String,
         deductions: List<Triple<StockItemEntity, Double, Double>>,
-        deductFromStock: Boolean
+        deductFromStock: Boolean,
+        paymentAccount: PaymentAccountEntity?
     ) -> Unit,
-    onSaveManualAmount: (amount: Double, note: String) -> Unit,
+    onSaveManualAmount: (amount: Double, note: String, paymentAccount: PaymentAccountEntity?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Select Items, 1 = Manual Amount
     var searchQuery by remember { mutableStateOf("") }
     var updateStock by remember { mutableStateOf(true) }
+
+    var selectedAccountId by remember { mutableStateOf(ownPaymentAccounts.firstOrNull()?.id) }
+    var userClearedAccount by remember { mutableStateOf(false) }
+    LaunchedEffect(ownPaymentAccounts) {
+        if (!userClearedAccount && selectedAccountId == null) {
+            selectedAccountId = ownPaymentAccounts.firstOrNull()?.id
+        }
+    }
+    var showAccountPicker by remember { mutableStateOf(false) }
+    val selectedPaymentAccount = remember(ownPaymentAccounts, selectedAccountId, userClearedAccount) {
+        if (userClearedAccount) null
+        else ownPaymentAccounts.firstOrNull { it.id == selectedAccountId } ?: ownPaymentAccounts.firstOrNull()
+    }
 
     val accentColor = if (isSupplierPurchase) KhataGreen else KhataRed
     val accentSoftBg = if (isSupplierPurchase) MaterialTheme.khataColors.greenSoft else MaterialTheme.khataColors.redSoft
@@ -456,6 +476,12 @@ fun YouGaveItemsBottomSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (!isSupplierPurchase) {
+                        SelectedReceivingAccountRow(
+                            selectedAccount = selectedPaymentAccount,
+                            onClick = { showAccountPicker = true }
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -489,7 +515,8 @@ fun YouGaveItemsBottomSheet(
                                     totalWorth,
                                     autoNote,
                                     chosenPairs,
-                                    updateStock
+                                    updateStock,
+                                    if (isSupplierPurchase) null else selectedPaymentAccount
                                 )
                             }
                             .testTag("save_you_gave_items_button"),
@@ -537,6 +564,12 @@ fun YouGaveItemsBottomSheet(
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth().testTag("note_input")
                     )
+                    if (!isSupplierPurchase) {
+                        SelectedReceivingAccountRow(
+                            selectedAccount = selectedPaymentAccount,
+                            onClick = { showAccountPicker = true }
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -548,7 +581,7 @@ fun YouGaveItemsBottomSheet(
                                 if (amt == null || amt <= 0.0) {
                                     manualError = "Enter a valid amount"
                                 } else {
-                                    onSaveManualAmount(amt, manualNoteText)
+                                    onSaveManualAmount(amt, manualNoteText, if (isSupplierPurchase) null else selectedPaymentAccount)
                                 }
                             }
                             .testTag("dialog_save_button"),
@@ -624,6 +657,27 @@ fun YouGaveItemsBottomSheet(
                 ) { Text("Apply") }
             },
             dismissButton = { TextButton(onClick = { editingRateItem = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAccountPicker && !isSupplierPurchase) {
+        SelectReceivingAccountSheet(
+            accounts = ownPaymentAccounts,
+            selectedAccountId = selectedPaymentAccount?.id,
+            onSelect = { acct ->
+                if (acct == null) {
+                    userClearedAccount = true
+                    selectedAccountId = null
+                } else {
+                    userClearedAccount = false
+                    selectedAccountId = acct.id
+                }
+            },
+            onAddOwnAccount = { bank, holder, number ->
+                userClearedAccount = false
+                onAddOwnPaymentAccount(bank, holder, number)
+            },
+            onDismiss = { showAccountPicker = false }
         )
     }
 }

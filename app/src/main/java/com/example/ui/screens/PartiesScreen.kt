@@ -23,15 +23,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,11 +71,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BusinessEntity
 import com.example.data.PartyType
+import com.example.data.PaymentAccountEntity
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InitialAvatar
 import com.example.ui.components.KhataHeaderBrush
 import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
+import com.example.ui.components.PaymentAccountDraft
+import com.example.ui.components.PaymentAccountFormDialog
 import com.example.ui.components.QuickBooksStrip
 import com.example.ui.components.SearchFilterPdfRow
 import com.example.ui.theme.BrandOrange
@@ -89,7 +101,13 @@ fun PartiesScreen(
     onOpenDrawer: () -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
     onNavigate: (Screen) -> Unit,
-    onAddParty: (name: String, phone: String, accountNumber: String, type: String) -> Unit,
+    onAddParty: (
+        name: String,
+        phone: String,
+        accountNumber: String,
+        type: String,
+        paymentAccounts: List<PaymentAccountEntity>
+    ) -> Unit,
     onRequestPayment: (partyId: Long, partyName: String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -411,28 +429,128 @@ fun PartiesScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
+                val pendingParties = remember(filteredParties) {
+                    filteredParties.filter {
+                        it.party.type != PartyType.BANK && kotlin.math.abs(it.ledgerNet) > 0.01
+                    }
+                }
+                val paidParties = remember(filteredParties) {
+                    filteredParties.filter {
+                        it.party.type != PartyType.BANK && kotlin.math.abs(it.ledgerNet) <= 0.01
+                    }
+                }
+                val bankParties = remember(filteredParties) {
+                    filteredParties.filter { it.party.type == PartyType.BANK }
+                }
+
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
-                    items(filteredParties, key = { it.party.id }) { item ->
-                        PartyListRow(
-                            item = item,
-                            hideBalance = hideBalance,
-                            onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
-                            onActionClick = {
-                                if (item.ledgerNet > 0) {
-                                    onRequestPayment(item.party.id, item.party.name)
-                                } else {
-                                    val balText = "Update from ${activeBusiness?.name ?: "Digital Khata"}: Rs ${Formatters.formatAmount(-item.ledgerNet)} credit balance on your account."
-                                    ShareAndPdfHelper.shareText(context, "Ledger Update - ${item.party.name}", balText)
+                    if (isBanksTab) {
+                        items(filteredParties, key = { it.party.id }) { item ->
+                            PartyListRow(
+                                item = item,
+                                hideBalance = hideBalance,
+                                onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
+                                onActionClick = {}
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.khataColors.divider,
+                                modifier = Modifier.padding(start = 74.dp, end = 16.dp)
+                            )
+                        }
+                    } else {
+                        if (pendingParties.isNotEmpty()) {
+                            item(key = "section_pending") {
+                                PartySectionHeader(
+                                    title = "Pending",
+                                    count = pendingParties.size,
+                                    accentColor = KhataRed,
+                                    bgColor = MaterialTheme.khataColors.redSoft,
+                                    isPending = true
+                                )
+                            }
+                            items(pendingParties, key = { it.party.id }) { item ->
+                                PartyListRow(
+                                    item = item,
+                                    hideBalance = hideBalance,
+                                    onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
+                                    onActionClick = {
+                                        val isCustomerDue = item.party.type == PartyType.CUSTOMER && item.ledgerNet > 0.01
+                                        val isSupplierDue = item.party.type == PartyType.SUPPLIER && item.ledgerNet < -0.01
+                                        if (isCustomerDue || isSupplierDue) {
+                                            onRequestPayment(item.party.id, item.party.name)
+                                        } else {
+                                            val balText = "Update from ${activeBusiness?.name ?: "Digital Khata"}: Rs ${Formatters.formatAmount(kotlin.math.abs(item.ledgerNet))} balance on your account."
+                                            ShareAndPdfHelper.shareText(context, "Ledger Update - ${item.party.name}", balText)
+                                        }
+                                    }
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.khataColors.divider,
+                                    modifier = Modifier.padding(start = 74.dp, end = 16.dp)
+                                )
+                            }
+                        }
+
+                        if (paidParties.isNotEmpty()) {
+                            if (pendingParties.isNotEmpty()) {
+                                item(key = "spacer_paid") {
+                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
                             }
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.khataColors.divider,
-                            modifier = Modifier.padding(start = 74.dp, end = 16.dp)
-                        )
+                            item(key = "section_paid") {
+                                PartySectionHeader(
+                                    title = "Paid",
+                                    count = paidParties.size,
+                                    accentColor = KhataGreen,
+                                    bgColor = MaterialTheme.khataColors.greenSoft,
+                                    isPending = false
+                                )
+                            }
+                            items(paidParties, key = { it.party.id }) { item ->
+                                PartyListRow(
+                                    item = item,
+                                    hideBalance = hideBalance,
+                                    onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
+                                    onActionClick = {}
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.khataColors.divider,
+                                    modifier = Modifier.padding(start = 74.dp, end = 16.dp)
+                                )
+                            }
+                        }
+
+                        if (bankParties.isNotEmpty()) {
+                            if (pendingParties.isNotEmpty() || paidParties.isNotEmpty()) {
+                                item(key = "spacer_banks") {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+                            }
+                            item(key = "section_banks") {
+                                PartySectionHeader(
+                                    title = "Banks",
+                                    count = bankParties.size,
+                                    accentColor = BrandOrange,
+                                    bgColor = MaterialTheme.khataColors.peachTint,
+                                    isBank = true
+                                )
+                            }
+                            items(bankParties, key = { it.party.id }) { item ->
+                                PartyListRow(
+                                    item = item,
+                                    hideBalance = hideBalance,
+                                    onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
+                                    onActionClick = {}
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.khataColors.divider,
+                                    modifier = Modifier.padding(start = 74.dp, end = 16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -465,9 +583,9 @@ fun PartiesScreen(
                 else -> PartyType.CUSTOMER
             },
             onDismiss = { showAddDialog = false },
-            onSave = { name, phone, accNo, type ->
+            onSave = { name, phone, accNo, type, accounts ->
                 showAddDialog = false
-                onAddParty(name, phone, accNo, type)
+                onAddParty(name, phone, accNo, type, accounts)
             }
         )
     }
@@ -513,6 +631,59 @@ fun PartiesScreen(
 }
 
 @Composable
+private fun PartySectionHeader(
+    title: String,
+    count: Int,
+    accentColor: Color,
+    bgColor: Color,
+    isPending: Boolean = false,
+    isBank: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bgColor)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("party_section_${title.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = when {
+                isBank -> Icons.Filled.AccountBalance
+                isPending -> Icons.Filled.Schedule
+                else -> Icons.Filled.CheckCircle
+            },
+            contentDescription = title,
+            tint = accentColor,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                color = accentColor
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = accentColor.copy(alpha = 0.14f)
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                ),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun PartyListRow(
     item: PartyWithBalance,
     hideBalance: Boolean,
@@ -524,15 +695,15 @@ private fun PartyListRow(
     val isPositiveRed = if (isBank) item.bankBalance < 0 else item.ledgerNet > 0
     val amountColor = when {
         isBank -> if (item.bankBalance >= 0) KhataGreen else KhataRed
-        item.ledgerNet > 0 -> KhataRed
-        item.ledgerNet < 0 -> KhataGreen
-        else -> MaterialTheme.khataColors.textSecondary
+        item.ledgerNet > 0.01 -> KhataRed
+        item.ledgerNet < -0.01 -> KhataGreen
+        else -> KhataGreen
     }
     val subStatus = when {
         isBank -> "Balance"
-        item.ledgerNet > 0 -> "You'll Get"
-        item.ledgerNet < 0 -> "You'll Give"
-        else -> "Settled"
+        item.ledgerNet > 0.01 -> "You'll Get"
+        item.ledgerNet < -0.01 -> "You'll Give"
+        else -> "Paid"
     }
 
     Row(
@@ -578,7 +749,7 @@ private fun PartyListRow(
                     fontWeight = FontWeight.Bold
                 )
             )
-            if (!isBank && item.ledgerNet != 0.0) {
+            if (!isBank && kotlin.math.abs(item.ledgerNet) > 0.01) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -597,6 +768,21 @@ private fun PartyListRow(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
+            } else if (!isBank) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.khataColors.greenSoft
+                ) {
+                    Text(
+                        text = "Paid",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = KhataGreen,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                    )
+                }
             } else {
                 Text(
                     text = subStatus,
@@ -612,13 +798,23 @@ private fun PartyListRow(
 fun AddPartyDialog(
     defaultType: String,
     onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, accountNumber: String, type: String) -> Unit
+    onSave: (
+        name: String,
+        phone: String,
+        accountNumber: String,
+        type: String,
+        paymentAccounts: List<PaymentAccountEntity>
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var accountNumber by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(defaultType) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val draftAccounts = remember { mutableStateListOf<PaymentAccountDraft>() }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
+    var editingAccountIdx by remember { mutableStateOf<Int?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -633,7 +829,10 @@ fun AddPartyDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         PartyType.CUSTOMER to "Customer",
@@ -690,6 +889,99 @@ fun AddPartyDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    HorizontalDivider(color = MaterialTheme.khataColors.divider)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Payment Details (${draftAccounts.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    draftAccounts.forEachIndexed { idx, acct ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.khataColors.subtle,
+                            border = BorderStroke(1.dp, MaterialTheme.khataColors.divider),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = acct.bankName,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (acct.accountHolderName.isNotBlank()) {
+                                        Text(
+                                            text = acct.accountHolderName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.khataColors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = acct.accountNumber,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.khataColors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { editingAccountIdx = idx },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = "Edit payment detail",
+                                        tint = BrandOrange,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { draftAccounts.removeAt(idx) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove payment detail",
+                                        tint = KhataRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showAddAccountDialog = true },
+                        border = BorderStroke(1.dp, BrandOrange),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("add_party_payment_detail_button")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (draftAccounts.isEmpty()) "Add Payment Detail" else "Add Another Account",
+                            color = BrandOrange,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         },
@@ -699,7 +991,18 @@ fun AddPartyDialog(
                     if (name.isBlank()) {
                         error = "Name is required"
                     } else {
-                        onSave(name, phone, accountNumber, type)
+                        val accountsToSave = if (type == PartyType.BANK) emptyList() else {
+                            draftAccounts.map {
+                                PaymentAccountEntity(
+                                    businessId = 0,
+                                    partyId = null,
+                                    bankName = it.bankName,
+                                    accountHolderName = it.accountHolderName,
+                                    accountNumber = it.accountNumber
+                                )
+                            }
+                        }
+                        onSave(name, phone, accountNumber, type, accountsToSave)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
@@ -712,4 +1015,33 @@ fun AddPartyDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+
+    if (showAddAccountDialog) {
+        PaymentAccountFormDialog(
+            title = "Add Payment Detail",
+            onDismiss = { showAddAccountDialog = false },
+            onSave = { bank, holder, number ->
+                draftAccounts.add(PaymentAccountDraft(bank, holder, number))
+                showAddAccountDialog = false
+            }
+        )
+    }
+
+    editingAccountIdx?.let { idx ->
+        if (idx in draftAccounts.indices) {
+            val current = draftAccounts[idx]
+            PaymentAccountFormDialog(
+                title = "Edit Payment Detail",
+                initialBankName = current.bankName,
+                initialHolderName = current.accountHolderName,
+                initialAccountNumber = current.accountNumber,
+                confirmLabel = "Update",
+                onDismiss = { editingAccountIdx = null },
+                onSave = { bank, holder, number ->
+                    draftAccounts[idx] = PaymentAccountDraft(bank, holder, number)
+                    editingAccountIdx = null
+                }
+            )
+        }
+    }
 }
