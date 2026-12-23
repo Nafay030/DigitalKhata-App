@@ -85,7 +85,10 @@ fun ReportsScreen(
     val cashOut = cashEntries.filter { it.type == CashTxType.OUT }.sumOf { it.amount }
     val cashHand = cashIn - cashOut
 
-    val totalSales = bills.filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }.sumOf { it.grandTotal }
+    val totalSales = bills.filter {
+        it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+            it.paymentMode != BillPaymentMode.PURCHASE
+    }.sumOf { it.grandTotal }
     val totalExpense = expenses.sumOf { it.amount }
     val netProfit = totalSales - totalExpense
     val stockCost = stockItems.sumOf { it.quantity * it.purchasePrice }

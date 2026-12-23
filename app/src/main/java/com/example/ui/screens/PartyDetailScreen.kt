@@ -99,6 +99,15 @@ fun PartyDetailScreen(
         billItems: List<BillItemEntity>,
         createBill: Boolean
     ) -> Unit,
+    onAddItemizedPurchase: (
+        supplierName: String,
+        totalAmount: Double,
+        note: String,
+        additions: List<Triple<StockItemEntity, Double, Double>>,
+        addToStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean
+    ) -> Unit,
     onAddTransaction: (amount: Double, type: String, note: String) -> Unit,
     onUpdateTransaction: (PartyTransactionEntity) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
@@ -117,6 +126,7 @@ fun PartyDetailScreen(
     }
 
     val isBank = party.type == PartyType.BANK
+    val isSupplier = party.type == PartyType.SUPPLIER
     val txs by transactionsFlow.collectAsState(initial = emptyList())
 
     var searchQuery by remember { mutableStateOf("") }
@@ -410,10 +420,13 @@ fun PartyDetailScreen(
             leftText = if (isBank) "MONEY OUT" else "YOU GAVE Rs",
             rightText = if (isBank) "MONEY IN" else "YOU GOT Rs",
             onLeftClick = {
-                if (isBank) activeTxDialogType = PartyTxType.GAVE
+                if (isBank || isSupplier) activeTxDialogType = PartyTxType.GAVE
                 else showYouGaveItemsSheet = true
             },
-            onRightClick = { activeTxDialogType = PartyTxType.GOT },
+            onRightClick = {
+                if (isSupplier) showYouGaveItemsSheet = true
+                else activeTxDialogType = PartyTxType.GOT
+            },
             leftTag = "party_gave_button",
             rightTag = "party_got_button"
         )
@@ -424,12 +437,13 @@ fun PartyDetailScreen(
             partyName = party.name,
             stockItems = stockItems,
             allIngredients = allIngredients,
+            isSupplierPurchase = isSupplier,
             onCreateNewItem = {
                 showYouGaveItemsSheet = false
                 onCreateNewItem()
             },
-            onSaveItemizedSale = { total, note, deductions, deduct ->
-                val billItems = deductions.map { (item, qty, rate) ->
+            onSaveItemizedSale = { total, note, itemsSelected, updateStock ->
+                val billItems = itemsSelected.map { (item, qty, rate) ->
                     val unitShort = item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }
                     BillItemEntity(
                         billId = 0,
@@ -439,18 +453,26 @@ fun PartyDetailScreen(
                         total = qty * rate
                     )
                 }
-                onAddItemizedSale(party.name, total, note, deductions, deduct, billItems, true)
+                if (isSupplier) {
+                    onAddItemizedPurchase(party.name, total, note, itemsSelected, updateStock, billItems, true)
+                } else {
+                    onAddItemizedSale(party.name, total, note, itemsSelected, updateStock, billItems, true)
+                }
                 showYouGaveItemsSheet = false
             },
             onSaveManualAmount = { amt, note ->
                 val billItem = BillItemEntity(
                     billId = 0,
-                    description = note.trim().ifBlank { "Sale / Goods" },
+                    description = note.trim().ifBlank { if (isSupplier) "Purchase / Goods" else "Sale / Goods" },
                     quantity = 1.0,
                     unitPrice = amt,
                     total = amt
                 )
-                onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
+                if (isSupplier) {
+                    onAddItemizedPurchase(party.name, amt, note, emptyList(), false, listOf(billItem), true)
+                } else {
+                    onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
+                }
                 showYouGaveItemsSheet = false
             },
             onDismiss = { showYouGaveItemsSheet = false }
@@ -562,8 +584,8 @@ private fun findLinkedBill(
         }?.let { return it }
     }
 
-    // 4. Close timestamp + matching amount for GAVE entries (resilient fallback)
-    if (tx.type == PartyTxType.GAVE) {
+    // 4. Close timestamp + matching amount for GAVE (sales) or GOT (supplier purchases)
+    if (tx.type == PartyTxType.GAVE || tx.type == PartyTxType.GOT) {
         partyBills.firstOrNull {
             kotlin.math.abs(it.grandTotal - tx.amount) < 0.01 &&
                 kotlin.math.abs(it.timestamp - tx.timestamp) <= 60_000L

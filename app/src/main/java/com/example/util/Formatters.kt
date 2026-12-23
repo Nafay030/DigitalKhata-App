@@ -510,7 +510,8 @@ object ShareAndPdfHelper {
         canvas.drawColor(Color.WHITE)
 
         var y = 126f
-        canvas.drawText("INVOICE", padX, y, titlePaint)
+        val isPurchaseBill = bill.paymentMode == BillPaymentMode.PURCHASE
+        canvas.drawText(if (isPurchaseBill) "PURCHASE BILL" else "INVOICE", padX, y, titlePaint)
         canvas.drawText("Bill #${bill.billNumber}", width - padX, y - 24f, rightBold)
         canvas.drawText(Formatters.formatDateOnly(bill.timestamp), width - padX, y + 12f, rightSub)
         canvas.drawText(Formatters.formatTimeOnly(bill.timestamp), width - padX, y + 42f, rightMuted)
@@ -541,9 +542,9 @@ object ShareAndPdfHelper {
         canvas.drawLine(padX, y, width - padX, y, inkRulePaint)
         y += 44f
 
-        canvas.drawText("BILL TO", padX, y, labelPaint)
+        canvas.drawText(if (isPurchaseBill) "PURCHASE FROM" else "BILL TO", padX, y, labelPaint)
         y += 36f
-        canvas.drawText(bill.customerName.ifBlank { "Walk-in Customer" }, padX, y, bizPaint)
+        canvas.drawText(bill.customerName.ifBlank { if (isPurchaseBill) "Supplier" else "Walk-in Customer" }, padX, y, bizPaint)
         y += 50f
 
         // Clean light-gray table header

@@ -35,6 +35,7 @@ object BillPaymentMode {
     const val CREDIT = "CREDIT"
     const val PARTIAL = "PARTIAL"
     const val PAYMENT_REQUEST = "PAYMENT_REQUEST"
+    const val PURCHASE = "PURCHASE"
 }
 
 @Entity(tableName = "businesses")

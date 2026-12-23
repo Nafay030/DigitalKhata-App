@@ -172,7 +172,9 @@ fun DigitalKhataApp(
     }
     val monthSales = remember(bills) {
         bills.filter {
-            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST && Formatters.isSameMonth(it.timestamp)
+            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                it.paymentMode != BillPaymentMode.PURCHASE &&
+                Formatters.isSameMonth(it.timestamp)
         }.sumOf { it.grandTotal }
     }
     val monthExpense = remember(expenses) {
@@ -355,6 +357,18 @@ fun DigitalKhataApp(
                                         note = note,
                                         deductions = deductions,
                                         deductFromStock = deduct,
+                                        billItems = billItems,
+                                        createBill = createBill
+                                    )
+                                },
+                                onAddItemizedPurchase = { supplierName, total, note, additions, addToStock, billItems, createBill ->
+                                    viewModel.addSupplierPurchaseTransaction(
+                                        partyId = screen.partyId,
+                                        supplierName = supplierName,
+                                        totalAmount = total,
+                                        note = note,
+                                        additions = additions,
+                                        addToStock = addToStock,
                                         billItems = billItems,
                                         createBill = createBill
                                     )

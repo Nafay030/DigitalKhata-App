@@ -496,7 +496,7 @@ fun BillPreviewScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "INVOICE",
+                                    text = if (bill.paymentMode == BillPaymentMode.PURCHASE) "PURCHASE BILL" else "INVOICE",
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         color = BillInk,
                                         fontWeight = FontWeight.ExtraBold,
@@ -572,7 +572,7 @@ fun BillPreviewScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = "BILL TO",
+                            text = if (bill.paymentMode == BillPaymentMode.PURCHASE) "PURCHASE FROM" else "BILL TO",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = BillMuted,
                                 fontWeight = FontWeight.Bold,
@@ -581,7 +581,7 @@ fun BillPreviewScreen(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = bill.customerName.ifBlank { "Walk-in Customer" },
+                            text = bill.customerName.ifBlank { if (bill.paymentMode == BillPaymentMode.PURCHASE) "Supplier" else "Walk-in Customer" },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 color = BillInk

@@ -572,6 +572,43 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun addSupplierPurchaseTransaction(
+        partyId: Long,
+        supplierName: String,
+        totalAmount: Double,
+        note: String,
+        additions: List<Triple<StockItemEntity, Double, Double>>,
+        addToStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean
+    ) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val createdBillId = repository.recordSupplierPurchaseTransaction(
+                businessId = bizId,
+                partyId = partyId,
+                supplierName = supplierName,
+                totalAmount = totalAmount,
+                note = note,
+                additions = additions,
+                addToStock = addToStock,
+                billItems = billItems,
+                createBill = createBill
+            )
+            toast(
+                when {
+                    createdBillId != null && addToStock && additions.isNotEmpty() -> "Purchase bill created, ledger & stock added"
+                    createdBillId != null -> "Purchase bill created & ledger updated"
+                    addToStock && additions.isNotEmpty() -> "Entry saved & stock added"
+                    else -> "Entry saved"
+                }
+            )
+            if (createdBillId != null) {
+                navigate(Screen.BillPreview(createdBillId))
+            }
+        }
+    }
+
     fun addCustomUnit(label: String) {
         val bizId = requireBizId() ?: return
         val clean = label.trim()

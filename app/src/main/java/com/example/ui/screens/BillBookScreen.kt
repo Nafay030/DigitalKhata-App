@@ -102,7 +102,10 @@ fun BillBookScreen(
     }
 
     val totalSale = filtered
-        .filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
+        .filter {
+            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                it.paymentMode != BillPaymentMode.PURCHASE
+        }
         .sumOf { it.grandTotal }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -297,6 +300,17 @@ fun BillBookScreen(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                                             )
                                         }
+                                    } else if (bill.paymentMode == BillPaymentMode.PURCHASE) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = KhataGreen.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                "Purchase",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = KhataGreen, fontWeight = FontWeight.SemiBold),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -361,6 +375,7 @@ fun BillBookScreen(
                         "ALL" to "All bills",
                         BillPaymentMode.CASH_IN to "Cash In",
                         BillPaymentMode.CREDIT to "Credit",
+                        BillPaymentMode.PURCHASE to "Purchase",
                         BillPaymentMode.PAYMENT_REQUEST to "Payment Due"
                     ).forEach { (k, label) ->
                         Row(

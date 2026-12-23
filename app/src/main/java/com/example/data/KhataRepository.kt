@@ -352,6 +352,83 @@ class KhataRepository(private val db: AppDatabase) {
         return createdBill?.first
     }
 
+    suspend fun recordSupplierPurchaseTransaction(
+        businessId: Long,
+        partyId: Long,
+        supplierName: String,
+        totalAmount: Double,
+        note: String,
+        additions: List<Triple<StockItemEntity, Double, Double>>, // item, qty bought, unit cost used
+        addToStock: Boolean,
+        billItems: List<BillItemEntity>,
+        createBill: Boolean,
+        timestamp: Long = System.currentTimeMillis()
+    ): Long? {
+        val createdBillId = if (createBill && billItems.isNotEmpty() && totalAmount > 0.0) {
+            val nextNum = billDao.getMaxBillNumber(businessId) + 1
+            val id = billDao.insertBill(
+                BillEntity(
+                    businessId = businessId,
+                    billNumber = nextNum,
+                    partyId = partyId,
+                    customerName = supplierName.trim(),
+                    subtotal = totalAmount,
+                    taxPercent = 0.0,
+                    discountPercent = 0.0,
+                    grandTotal = totalAmount,
+                    paymentMode = BillPaymentMode.PURCHASE,
+                    notes = "",
+                    terms = "",
+                    colorIndex = 0,
+                    timestamp = timestamp
+                )
+            )
+            billDao.insertBillItems(billItems.map { it.copy(id = 0, billId = id) })
+            id
+        } else null
+
+        partyDao.insertTransaction(
+            PartyTransactionEntity(
+                businessId = businessId,
+                partyId = partyId,
+                amount = totalAmount,
+                type = PartyTxType.GOT,
+                note = note.trim(),
+                timestamp = timestamp
+            )
+        )
+        partyDao.touch(partyId, timestamp)
+
+        if (addToStock) {
+            val moveNote = "Bought from ${supplierName.trim().ifBlank { "Supplier" }}"
+            val liveCache = mutableMapOf<Long, StockItemEntity>()
+            additions.forEach { (item, qty, unitRate) ->
+                if (qty > 0.0) {
+                    val current = liveCache[item.id] ?: stockDao.getItemByIdOnce(item.id) ?: item
+                    val updatedItem = current.copy(
+                        quantity = current.quantity + qty,
+                        purchasePrice = if (current.purchasePrice == 0.0 && unitRate > 0.0) unitRate else current.purchasePrice,
+                        updatedAt = timestamp
+                    )
+                    liveCache[item.id] = updatedItem
+                    stockDao.updateItem(updatedItem)
+                    stockDao.insertMovement(
+                        StockMovementEntity(
+                            businessId = businessId,
+                            itemId = item.id,
+                            type = StockMoveType.IN,
+                            quantity = qty,
+                            unitPrice = unitRate,
+                            note = moveNote,
+                            timestamp = timestamp
+                        )
+                    )
+                }
+            }
+        }
+        return createdBillId
+    }
+
     // Bill Book
     fun getBills(businessId: Long): Flow<List<BillEntity>> = billDao.getBills(businessId)
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>> = billDao.getDeletedBills(businessId)
@@ -373,7 +450,10 @@ class KhataRepository(private val db: AppDatabase) {
         val existingRequestBill = partyBills
             .filter { it.paymentMode == BillPaymentMode.PAYMENT_REQUEST }
             .maxByOrNull { it.timestamp }
-        val saleBills = partyBills.filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
+        val saleBills = partyBills.filter {
+            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                it.paymentMode != BillPaymentMode.PURCHASE
+        }
 
         val gaveTxs = txs.filter { it.type == PartyTxType.GAVE }
         val totalGave = gaveTxs.sumOf { it.amount }

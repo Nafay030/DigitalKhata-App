@@ -71,6 +71,7 @@ import com.example.data.ItemIngredientEntity
 import com.example.data.StockItemEntity
 import com.example.data.StockRecipeHelper
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.KhataGreenButtonBrush
 import com.example.ui.components.KhataRedButtonBrush
 import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
@@ -84,6 +85,7 @@ fun YouGaveItemsBottomSheet(
     partyName: String,
     stockItems: List<StockItemEntity>,
     allIngredients: List<ItemIngredientEntity> = emptyList(),
+    isSupplierPurchase: Boolean = false,
     onCreateNewItem: () -> Unit,
     onSaveItemizedSale: (
         totalAmount: Double,
@@ -97,7 +99,14 @@ fun YouGaveItemsBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Select Items, 1 = Manual Amount
     var searchQuery by remember { mutableStateOf("") }
-    var deductFromStock by remember { mutableStateOf(true) }
+    var updateStock by remember { mutableStateOf(true) }
+
+    val accentColor = if (isSupplierPurchase) KhataGreen else KhataRed
+    val accentSoftBg = if (isSupplierPurchase) MaterialTheme.khataColors.greenSoft else MaterialTheme.khataColors.redSoft
+    val buttonBrush = if (isSupplierPurchase) KhataGreenButtonBrush else KhataRedButtonBrush
+    val defaultRateFor: (StockItemEntity) -> Double = { item ->
+        if (isSupplierPurchase) item.purchasePrice else item.salePrice
+    }
 
     // Map of itemId -> qty selected and optional overridden sale price
     val selectedQty = remember { mutableStateMapOf<Long, Double>() }
@@ -127,11 +136,11 @@ fun YouGaveItemsBottomSheet(
         }
     }
 
-    val chosenPairs = remember(stockItems, selectedQty.toMap(), customRates.toMap()) {
+    val chosenPairs = remember(stockItems, selectedQty.toMap(), customRates.toMap(), isSupplierPurchase) {
         stockItems.mapNotNull { item ->
             val qty = selectedQty[item.id] ?: 0.0
             if (qty > 0.0) {
-                val rate = customRates[item.id] ?: item.salePrice
+                val rate = customRates[item.id] ?: defaultRateFor(item)
                 Triple(item, qty, rate)
             } else null
         }
@@ -165,16 +174,17 @@ fun YouGaveItemsBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "You Gave to $partyName",
+                        text = if (isSupplierPurchase) "You Got from $partyName" else "You Gave to $partyName",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            color = KhataRed,
+                            color = accentColor,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Select sold items to auto-calculate total worth",
+                        text = if (isSupplierPurchase) "Select bought items to auto-calculate total cost"
+                        else "Select sold items to auto-calculate total worth",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.khataColors.textSecondary
                     )
@@ -213,7 +223,7 @@ fun YouGaveItemsBottomSheet(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    color = if (selected) KhataRed else MaterialTheme.khataColors.textSecondary,
+                                    color = if (selected) accentColor else MaterialTheme.khataColors.textSecondary,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
                             )
@@ -295,7 +305,8 @@ fun YouGaveItemsBottomSheet(
                     EmptyStateView(
                         icon = Icons.Filled.Inventory2,
                         title = if (stockItems.isEmpty()) "No saved items yet" else "No matching items",
-                        subtitle = "Create items once with their sale price and unit, then quick-select them every time you sell.",
+                        subtitle = if (isSupplierPurchase) "Create items once with their purchase price and unit, then quick-select them every time you buy."
+                        else "Create items once with their sale price and unit, then quick-select them every time you sell.",
                         actionLabel = "+ Add Item",
                         onAction = onCreateNewItem,
                         modifier = Modifier.heightIn(min = 240.dp, max = 320.dp)
@@ -310,15 +321,15 @@ fun YouGaveItemsBottomSheet(
                     ) {
                         items(filteredItems, key = { it.id }) { item ->
                             val qty = selectedQty[item.id] ?: 0.0
-                            val rate = customRates[item.id] ?: item.salePrice
+                            val rate = customRates[item.id] ?: defaultRateFor(item)
                             val active = qty > 0.0
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (active) MaterialTheme.khataColors.redSoft else MaterialTheme.khataColors.subtle,
+                                color = if (active) accentSoftBg else MaterialTheme.khataColors.subtle,
                                 border = BorderStroke(
                                     width = if (active) 1.5.dp else 1.dp,
-                                    color = if (active) KhataRed.copy(alpha = 0.65f) else MaterialTheme.khataColors.divider
+                                    color = if (active) accentColor.copy(alpha = 0.65f) else MaterialTheme.khataColors.divider
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -371,7 +382,7 @@ fun YouGaveItemsBottomSheet(
                                                 Text(
                                                     text = "  = ${Formatters.formatRs(qty * rate)}",
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = KhataRed,
+                                                        color = accentColor,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 )
@@ -393,13 +404,13 @@ fun YouGaveItemsBottomSheet(
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(Icons.Filled.Remove, contentDescription = "Decrease qty", tint = KhataRed, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Filled.Remove, contentDescription = "Decrease qty", tint = accentColor, modifier = Modifier.size(16.dp))
                                             }
                                             Text(
                                                 text = Formatters.formatQty(qty),
                                                 style = MaterialTheme.typography.titleSmall.copy(
                                                     fontWeight = FontWeight.Bold,
-                                                    color = KhataRed
+                                                    color = accentColor
                                                 ),
                                                 textAlign = TextAlign.Center,
                                                 modifier = Modifier
@@ -414,7 +425,7 @@ fun YouGaveItemsBottomSheet(
                                                 .minimumInteractiveComponentSize()
                                                 .size(34.dp)
                                                 .clip(CircleShape)
-                                                .background(if (active) KhataRed else BrandOrange)
+                                                .background(if (active) accentColor else BrandOrange)
                                                 .clickable { selectedQty[item.id] = qty + 1.0 },
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -448,16 +459,17 @@ fun YouGaveItemsBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { deductFromStock = !deductFromStock },
+                            .clickable { updateStock = !updateStock },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
-                            checked = deductFromStock,
-                            onCheckedChange = { deductFromStock = it },
-                            colors = CheckboxDefaults.colors(checkedColor = BrandOrange)
+                            checked = updateStock,
+                            onCheckedChange = { updateStock = it },
+                            colors = CheckboxDefaults.colors(checkedColor = if (isSupplierPurchase) KhataGreen else BrandOrange)
                         )
                         Text(
-                            text = "Also deduct sold items from Stock Book",
+                            text = if (isSupplierPurchase) "Also add purchased items to Stock Book"
+                            else "Also deduct sold items from Stock Book",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -469,7 +481,7 @@ fun YouGaveItemsBottomSheet(
                             .shadow(if (chosenPairs.isNotEmpty() && totalWorth > 0) 4.dp else 0.dp, RoundedCornerShape(25.dp))
                             .clip(RoundedCornerShape(25.dp))
                             .background(
-                                brush = KhataRedButtonBrush,
+                                brush = buttonBrush,
                                 alpha = if (chosenPairs.isNotEmpty() && totalWorth > 0) 1f else 0.4f
                             )
                             .clickable(enabled = chosenPairs.isNotEmpty() && totalWorth > 0) {
@@ -477,7 +489,7 @@ fun YouGaveItemsBottomSheet(
                                     totalWorth,
                                     autoNote,
                                     chosenPairs,
-                                    deductFromStock
+                                    updateStock
                                 )
                             }
                             .testTag("save_you_gave_items_button"),
@@ -530,7 +542,7 @@ fun YouGaveItemsBottomSheet(
                             .fillMaxWidth()
                             .height(50.dp)
                             .clip(RoundedCornerShape(25.dp))
-                            .background(KhataRedButtonBrush)
+                            .background(buttonBrush)
                             .clickable {
                                 val amt = manualAmountText.toDoubleOrNull()
                                 if (amt == null || amt <= 0.0) {
@@ -582,7 +594,7 @@ fun YouGaveItemsBottomSheet(
     }
 
     editingRateItem?.let { item ->
-        var text by remember { mutableStateOf(Formatters.formatAmount(customRates[item.id] ?: item.salePrice).replace(",", "")) }
+        var text by remember { mutableStateOf(Formatters.formatAmount(customRates[item.id] ?: defaultRateFor(item)).replace(",", "")) }
         AlertDialog(
             onDismissRequest = { editingRateItem = null },
             title = { Text("Unit Rate — ${item.name}", fontWeight = FontWeight.Bold) },
@@ -590,7 +602,12 @@ fun YouGaveItemsBottomSheet(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' } },
-                    label = { Text("Sale Price per ${item.unit} (Rs)") },
+                    label = {
+                        Text(
+                            if (isSupplierPurchase) "Purchase Price per ${item.unit} (Rs)"
+                            else "Sale Price per ${item.unit} (Rs)"
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
