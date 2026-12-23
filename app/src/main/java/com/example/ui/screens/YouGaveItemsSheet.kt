@@ -67,7 +67,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ItemIngredientEntity
 import com.example.data.StockItemEntity
+import com.example.data.StockRecipeHelper
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataRedButtonBrush
 import com.example.ui.theme.BrandOrange
@@ -81,23 +83,21 @@ import com.example.util.Formatters
 fun YouGaveItemsBottomSheet(
     partyName: String,
     stockItems: List<StockItemEntity>,
+    allIngredients: List<ItemIngredientEntity> = emptyList(),
     onCreateNewItem: () -> Unit,
     onSaveItemizedSale: (
         totalAmount: Double,
         note: String,
         deductions: List<Triple<StockItemEntity, Double, Double>>,
-        deductFromStock: Boolean,
-        createBill: Boolean
+        deductFromStock: Boolean
     ) -> Unit,
-    onSaveManualAmount: (amount: Double, note: String, createBill: Boolean) -> Unit,
+    onSaveManualAmount: (amount: Double, note: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Select Items, 1 = Manual Amount
     var searchQuery by remember { mutableStateOf("") }
     var deductFromStock by remember { mutableStateOf(true) }
-    var createBillForItems by remember { mutableStateOf(true) }
-    var createBillForManual by remember { mutableStateOf(false) }
 
     // Map of itemId -> qty selected and optional overridden sale price
     val selectedQty = remember { mutableStateMapOf<Long, Double>() }
@@ -110,6 +110,9 @@ fun YouGaveItemsBottomSheet(
     var manualAmountText by remember { mutableStateOf("") }
     var manualNoteText by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
+
+    val itemsById = remember(stockItems) { stockItems.associateBy { it.id } }
+    val ingredientsByParent = remember(allIngredients) { allIngredients.groupBy { it.parentItemId } }
 
     val filteredItems = remember(stockItems, searchQuery) {
         if (searchQuery.isBlank()) stockItems
@@ -334,11 +337,17 @@ fun YouGaveItemsBottomSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        val recipeCount = ingredientsByParent[item.id]?.size ?: 0
+                                        val canMake = StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent)
                                         Text(
                                             text = buildString {
                                                 if (item.category.isNotBlank()) append("${item.category} · ")
                                                 append(item.unit)
-                                                append(" · Stock: ${Formatters.formatQty(item.quantity)}")
+                                                if (recipeCount > 0 && canMake != null) {
+                                                    append(" · Recipe ($recipeCount) · Make: ${Formatters.formatQty(canMake)}")
+                                                } else {
+                                                    append(" · Stock: ${Formatters.formatQty(item.quantity)}")
+                                                }
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.khataColors.textMuted,
@@ -453,24 +462,6 @@ fun YouGaveItemsBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { createBillForItems = !createBillForItems }
-                            .testTag("you_gave_create_bill_toggle"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = createBillForItems,
-                            onCheckedChange = { createBillForItems = it },
-                            colors = CheckboxDefaults.colors(checkedColor = KhataGreen)
-                        )
-                        Text(
-                            text = "Also create bill image (Download & Share)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -486,18 +477,17 @@ fun YouGaveItemsBottomSheet(
                                     totalWorth,
                                     autoNote,
                                     chosenPairs,
-                                    deductFromStock,
-                                    createBillForItems
+                                    deductFromStock
                                 )
                             }
                             .testTag("save_you_gave_items_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = when {
-                                chosenPairs.isEmpty() -> "SELECT ITEMS TO CONTINUE"
-                                createBillForItems -> "SAVE & CREATE BILL · ${Formatters.formatRs(totalWorth)}"
-                                else -> "SAVE YOU GAVE · ${Formatters.formatRs(totalWorth)}"
+                            text = if (chosenPairs.isEmpty()) {
+                                "SELECT ITEMS TO CONTINUE"
+                            } else {
+                                "SAVE & CREATE BILL · ${Formatters.formatRs(totalWorth)}"
                             },
                             style = MaterialTheme.typography.labelLarge.copy(
                                 color = Color.White,
@@ -535,24 +525,6 @@ fun YouGaveItemsBottomSheet(
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth().testTag("note_input")
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { createBillForManual = !createBillForManual }
-                            .testTag("you_gave_manual_create_bill_toggle"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = createBillForManual,
-                            onCheckedChange = { createBillForManual = it },
-                            colors = CheckboxDefaults.colors(checkedColor = KhataGreen)
-                        )
-                        Text(
-                            text = "Also create bill image (Download & Share)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,14 +536,14 @@ fun YouGaveItemsBottomSheet(
                                 if (amt == null || amt <= 0.0) {
                                     manualError = "Enter a valid amount"
                                 } else {
-                                    onSaveManualAmount(amt, manualNoteText, createBillForManual)
+                                    onSaveManualAmount(amt, manualNoteText)
                                 }
                             }
                             .testTag("dialog_save_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (createBillForManual) "SAVE & CREATE BILL" else "SAVE YOU GAVE",
+                            text = "SAVE & CREATE BILL",
                             style = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
                         )
                     }

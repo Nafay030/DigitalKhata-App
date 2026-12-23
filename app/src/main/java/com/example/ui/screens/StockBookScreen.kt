@@ -58,9 +58,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BusinessEntity
+import com.example.data.ItemIngredientEntity
 import com.example.data.StockItemEntity
 import com.example.data.StockMoveType
 import com.example.data.StockMovementEntity
+import com.example.data.StockRecipeHelper
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DualBottomActionButtons
 import com.example.ui.components.EmptyStateView
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.Flow
 fun StockBookScreen(
     activeBusiness: BusinessEntity?,
     items: List<StockItemEntity>,
+    allIngredients: List<ItemIngredientEntity> = emptyList(),
     movements: List<StockMovementEntity>,
     onBack: () -> Unit,
     onItemClick: (Long) -> Unit,
@@ -95,21 +98,33 @@ fun StockBookScreen(
     var sortHighFirst by remember { mutableStateOf(false) }
     var showValuationDialog by remember { mutableStateOf(false) }
 
-    val baseItems = remember(items, selectedTab) {
-        if (selectedTab == 1) items.filter { it.quantity <= it.lowStockThreshold } else items
+    val itemsById = remember(items) { items.associateBy { it.id } }
+    val ingredientsByParent = remember(allIngredients) {
+        allIngredients.groupBy { it.parentItemId }
     }
 
-    val filtered = remember(baseItems, searchQuery, sortHighFirst) {
+    val effectiveQty: (StockItemEntity) -> Double = remember(itemsById, ingredientsByParent) {
+        { item -> StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent) ?: item.quantity }
+    }
+
+    val baseItems = remember(items, selectedTab, effectiveQty) {
+        if (selectedTab == 1) items.filter { effectiveQty(it) <= it.lowStockThreshold } else items
+    }
+
+    val filtered = remember(baseItems, searchQuery, sortHighFirst, effectiveQty) {
         var res = if (searchQuery.isBlank()) baseItems
         else baseItems.filter {
             it.name.lowercase().contains(searchQuery.trim().lowercase()) ||
                 it.unit.lowercase().contains(searchQuery.trim().lowercase())
         }
-        if (sortHighFirst) res = res.sortedByDescending { it.quantity }
+        if (sortHighFirst) res = res.sortedByDescending { effectiveQty(it) }
         res
     }
 
-    val stockValue = items.sumOf { it.quantity * it.purchasePrice }
+    val stockValue = remember(items, ingredientsByParent) {
+        items.filter { ingredientsByParent[it.id].isNullOrEmpty() }
+            .sumOf { it.quantity * it.purchasePrice }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -258,7 +273,9 @@ fun StockBookScreen(
                         summaryLine = "Total Items: ${filtered.size}  |  Valuation: ${Formatters.formatRs(stockValue)}",
                         headers = listOf("Item", "Qty", "Unit", "Sale Price"),
                         rows = filtered.map {
-                            listOf(it.name, Formatters.formatQty(it.quantity), it.unit, Formatters.formatRs(it.salePrice))
+                            val canMake = StockRecipeHelper.canMakeUnits(it.id, itemsById, ingredientsByParent)
+                            val qtyStr = if (canMake != null) "Make ${Formatters.formatQty(canMake)}" else Formatters.formatQty(it.quantity)
+                            listOf(it.name, qtyStr, it.unit, Formatters.formatRs(it.salePrice))
                         }
                     )
                 }
@@ -280,9 +297,14 @@ fun StockBookScreen(
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
+                        val recipe = ingredientsByParent[item.id].orEmpty()
+                        val canMake = remember(item.id, itemsById, ingredientsByParent) {
+                            StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent)
+                        }
+                        val displayQty = canMake ?: item.quantity
                         val qtyColor = when {
-                            item.quantity <= 0 -> KhataRed
-                            item.quantity <= item.lowStockThreshold -> KhataAmber
+                            displayQty <= 0 -> KhataRed
+                            displayQty <= item.lowStockThreshold -> KhataAmber
                             else -> KhataGreen
                         }
                         Row(
@@ -308,16 +330,17 @@ fun StockBookScreen(
                                 )
                                 Text(
                                     buildString {
+                                        if (recipe.isNotEmpty()) append("Recipe (${recipe.size}) · ")
                                         if (item.category.isNotBlank()) append("${item.category} · ")
                                         append(Formatters.formatDateTime(item.updatedAt))
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.khataColors.textMuted
+                                    color = if (recipe.isNotEmpty()) BrandOrange else MaterialTheme.khataColors.textMuted
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    Formatters.formatQty(item.quantity),
+                                    text = if (canMake != null) "Make ${Formatters.formatQty(canMake)}" else Formatters.formatQty(item.quantity),
                                     style = MaterialTheme.typography.titleMedium.copy(color = qtyColor, fontWeight = FontWeight.Bold)
                                 )
                                 Text(item.unit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
@@ -342,7 +365,7 @@ fun StockBookScreen(
     }
 
     if (showValuationDialog) {
-        val lowCount = items.count { it.quantity <= it.lowStockThreshold }
+        val lowCount = items.count { effectiveQty(it) <= it.lowStockThreshold }
         AlertDialog(
             onDismissRequest = { showValuationDialog = false },
             title = { Text("Inventory Summary", fontWeight = FontWeight.Bold) },
@@ -363,9 +386,12 @@ fun StockBookScreen(
 @Composable
 fun StockDetailScreen(
     item: StockItemEntity?,
+    allItems: List<StockItemEntity>,
+    allIngredients: List<ItemIngredientEntity>,
     movementsFlow: Flow<List<StockMovementEntity>>,
     onBack: () -> Unit,
     onEditClick: (Long) -> Unit,
+    onOpenIngredient: (Long) -> Unit,
     onRecordMovement: (StockItemEntity, String, Double, Double, String) -> Unit,
     onDeleteItem: (Long) -> Unit
 ) {
@@ -381,6 +407,14 @@ fun StockDetailScreen(
     val movements by movementsFlow.collectAsState(initial = emptyList())
     var moveDialogType by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val itemsById = remember(allItems) { allItems.associateBy { it.id } }
+    val ingredientsByParent = remember(allIngredients) { allIngredients.groupBy { it.parentItemId } }
+    val recipe = remember(ingredientsByParent, item.id) { ingredientsByParent[item.id].orEmpty() }
+    val canMake = remember(item.id, itemsById, ingredientsByParent) {
+        StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent)
+    }
+    val displayQty = canMake ?: item.quantity
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         KhataGradientHeader(
@@ -402,11 +436,15 @@ fun StockDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Available Stock", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                     Text(
-                        "${Formatters.formatQty(item.quantity)} ${item.unit}",
+                        if (canMake != null) "Available to Make" else "Available Stock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.khataColors.textSecondary
+                    )
+                    Text(
+                        "${Formatters.formatQty(displayQty)} ${item.unit}",
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            color = if (item.quantity <= item.lowStockThreshold) KhataRed else KhataGreen,
+                            color = if (displayQty <= item.lowStockThreshold) KhataRed else KhataGreen,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -418,6 +456,55 @@ fun StockDetailScreen(
             }
         }
 
+        if (recipe.isNotEmpty()) {
+            Text(
+                "INGREDIENTS PER 1 ${item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }.uppercase()}",
+                style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(horizontal = 16.dp).offset(y = (-12).dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .offset(y = (-6).dp)
+            ) {
+                Column {
+                    recipe.forEachIndexed { idx, ing ->
+                        val ingItem = itemsById[ing.ingredientItemId]
+                        if (ingItem != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenIngredient(ingItem.id) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        ingItem.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        "In stock: ${Formatters.formatQty(ingItem.quantity)} ${ingItem.unit}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.khataColors.textMuted
+                                    )
+                                }
+                                Text(
+                                    "${Formatters.formatQty(ing.quantityRequired)} ${ingItem.unit.substringAfter("(", "").substringBefore(")").ifBlank { ingItem.unit }}",
+                                    style = MaterialTheme.typography.labelLarge.copy(color = BrandOrange, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (idx < recipe.lastIndex) HorizontalDivider(color = MaterialTheme.khataColors.divider)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         Text(
             "STOCK MOVEMENTS",
             style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold),
@@ -427,8 +514,9 @@ fun StockDetailScreen(
         if (movements.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Filled.Inventory2,
-                title = "No stock history yet",
-                subtitle = "Use STOCK OUT or STOCK IN below to update inventory levels.",
+                title = if (recipe.isNotEmpty()) "Tracked via ingredients" else "No stock history yet",
+                subtitle = if (recipe.isNotEmpty()) "Selling or taking this item out automatically deducts its ingredients."
+                else "Use STOCK OUT or STOCK IN below to update inventory levels.",
                 modifier = Modifier.weight(1f)
             )
         } else {

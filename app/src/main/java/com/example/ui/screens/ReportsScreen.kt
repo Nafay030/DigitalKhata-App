@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.BillEntity
+import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
 import com.example.data.CashEntryEntity
 import com.example.data.CashTxType
@@ -84,7 +85,7 @@ fun ReportsScreen(
     val cashOut = cashEntries.filter { it.type == CashTxType.OUT }.sumOf { it.amount }
     val cashHand = cashIn - cashOut
 
-    val totalSales = bills.sumOf { it.grandTotal }
+    val totalSales = bills.filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }.sumOf { it.grandTotal }
     val totalExpense = expenses.sumOf { it.amount }
     val netProfit = totalSales - totalExpense
     val stockCost = stockItems.sumOf { it.quantity * it.purchasePrice }

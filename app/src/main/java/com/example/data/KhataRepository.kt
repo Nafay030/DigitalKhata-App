@@ -104,10 +104,27 @@ class KhataRepository(private val db: AppDatabase) {
     fun getDeletedStockItems(businessId: Long): Flow<List<StockItemEntity>> = stockDao.getDeletedItems(businessId)
     fun getStockMovements(businessId: Long): Flow<List<StockMovementEntity>> = stockDao.getMovements(businessId)
     fun getStockMovementsForItem(itemId: Long): Flow<List<StockMovementEntity>> = stockDao.getMovementsForItem(itemId)
+    fun getAllIngredients(businessId: Long): Flow<List<ItemIngredientEntity>> = stockDao.getAllIngredients(businessId)
 
-    suspend fun addStockItem(item: StockItemEntity): Long {
+    suspend fun addStockItem(
+        item: StockItemEntity,
+        ingredients: List<Pair<Long, Double>> = emptyList()
+    ): Long {
         val id = stockDao.insertItem(item)
-        if (item.quantity > 0) {
+        if (ingredients.isNotEmpty()) {
+            stockDao.insertIngredients(
+                ingredients
+                    .filter { (ingId, qty) -> ingId != id && qty > 0.0 }
+                    .map { (ingId, qty) ->
+                        ItemIngredientEntity(
+                            businessId = item.businessId,
+                            parentItemId = id,
+                            ingredientItemId = ingId,
+                            quantityRequired = qty
+                        )
+                    }
+            )
+        } else if (item.quantity > 0) {
             stockDao.insertMovement(
                 StockMovementEntity(
                     businessId = item.businessId,
@@ -122,13 +139,112 @@ class KhataRepository(private val db: AppDatabase) {
         return id
     }
 
-    suspend fun updateStockItem(item: StockItemEntity) =
+    suspend fun updateStockItem(
+        item: StockItemEntity,
+        ingredients: List<Pair<Long, Double>>? = null
+    ) {
         stockDao.updateItem(item.copy(updatedAt = System.currentTimeMillis()))
+        if (ingredients != null) {
+            stockDao.deleteIngredientsForItem(item.id)
+            val valid = ingredients
+                .filter { (ingId, qty) -> ingId != item.id && qty > 0.0 }
+                .map { (ingId, qty) ->
+                    ItemIngredientEntity(
+                        businessId = item.businessId,
+                        parentItemId = item.id,
+                        ingredientItemId = ingId,
+                        quantityRequired = qty
+                    )
+                }
+            if (valid.isNotEmpty()) {
+                stockDao.insertIngredients(valid)
+            }
+        }
+    }
+
+    /**
+     * Recursively deducts ingredient quantities when a composite item is sold or moved out.
+     * Uses an in-memory map of live quantities so shared ingredients across multiple items
+     * in the same sale are accurately accumulated and never overwrite each other.
+     */
+    private suspend fun deductStockRecursively(
+        businessId: Long,
+        itemId: Long,
+        qtyToDeduct: Double,
+        unitPriceForLeaf: Double?,
+        note: String,
+        timestamp: Long,
+        ingredientsByParent: Map<Long, List<ItemIngredientEntity>>,
+        liveItemCache: MutableMap<Long, StockItemEntity>,
+        visited: Set<Long> = emptySet()
+    ) {
+        if (qtyToDeduct <= 0.0 || itemId in visited) return
+        val current = liveItemCache[itemId] ?: stockDao.getItemByIdOnce(itemId)?.also { liveItemCache[itemId] = it } ?: return
+        val recipe = ingredientsByParent[itemId].orEmpty().filter { it.quantityRequired > 0.0 && it.ingredientItemId !in visited }
+
+        if (recipe.isNotEmpty()) {
+            val nextVisited = visited + itemId
+            val reason = "Used for ${formatCompactQty(qtyToDeduct)} ${current.name}"
+            recipe.forEach { ing ->
+                val need = qtyToDeduct * ing.quantityRequired
+                deductStockRecursively(
+                    businessId = businessId,
+                    itemId = ing.ingredientItemId,
+                    qtyToDeduct = need,
+                    unitPriceForLeaf = null,
+                    note = reason,
+                    timestamp = timestamp,
+                    ingredientsByParent = ingredientsByParent,
+                    liveItemCache = liveItemCache,
+                    visited = nextVisited
+                )
+            }
+        } else {
+            val updatedQty = (current.quantity - qtyToDeduct).coerceAtLeast(0.0)
+            val updatedItem = current.copy(quantity = updatedQty, updatedAt = timestamp)
+            liveItemCache[itemId] = updatedItem
+            stockDao.updateItem(updatedItem)
+            stockDao.insertMovement(
+                StockMovementEntity(
+                    businessId = businessId,
+                    itemId = itemId,
+                    type = StockMoveType.OUT,
+                    quantity = qtyToDeduct,
+                    unitPrice = unitPriceForLeaf ?: current.purchasePrice,
+                    note = note,
+                    timestamp = timestamp
+                )
+            )
+        }
+    }
+
+    private fun formatCompactQty(qty: Double): String {
+        return if (qty % 1.0 == 0.0) qty.toLong().toString()
+        else String.format(java.util.Locale.US, "%.2f", qty).trimEnd('0').trimEnd('.')
+    }
 
     suspend fun recordStockMovement(item: StockItemEntity, type: String, qty: Double, unitPrice: Double, note: String) {
+        val now = System.currentTimeMillis()
+        if (type == StockMoveType.OUT) {
+            val ingredientsByParent = stockDao.getAllIngredientsOnce(item.businessId).groupBy { it.parentItemId }
+            if (ingredientsByParent[item.id].orEmpty().isNotEmpty()) {
+                val cache = mutableMapOf(item.id to item)
+                deductStockRecursively(
+                    businessId = item.businessId,
+                    itemId = item.id,
+                    qtyToDeduct = qty,
+                    unitPriceForLeaf = null,
+                    note = note.ifBlank { "Stock OUT" },
+                    timestamp = now,
+                    ingredientsByParent = ingredientsByParent,
+                    liveItemCache = cache
+                )
+                return
+            }
+        }
         val delta = if (type == StockMoveType.IN) qty else -qty
         val updatedQty = (item.quantity + delta).coerceAtLeast(0.0)
-        stockDao.updateItem(item.copy(quantity = updatedQty, updatedAt = System.currentTimeMillis()))
+        stockDao.updateItem(item.copy(quantity = updatedQty, updatedAt = now))
         stockDao.insertMovement(
             StockMovementEntity(
                 businessId = item.businessId,
@@ -136,7 +252,8 @@ class KhataRepository(private val db: AppDatabase) {
                 type = type,
                 quantity = qty,
                 unitPrice = unitPrice,
-                note = note
+                note = note,
+                timestamp = now
             )
         )
     }
@@ -144,6 +261,7 @@ class KhataRepository(private val db: AppDatabase) {
     suspend fun softDeleteStockItem(id: Long) = stockDao.softDelete(id)
     suspend fun restoreStockItem(id: Long) = stockDao.restore(id)
     suspend fun deleteStockItemForever(id: Long) {
+        stockDao.deleteIngredientReferences(id)
         stockDao.deleteMovementsForItem(id)
         stockDao.deleteForever(id)
     }
@@ -151,6 +269,16 @@ class KhataRepository(private val db: AppDatabase) {
     fun getCustomUnits(businessId: Long): Flow<List<CustomUnitEntity>> = stockDao.getCustomUnits(businessId)
     suspend fun addCustomUnit(businessId: Long, label: String): Long =
         stockDao.insertCustomUnit(CustomUnitEntity(businessId = businessId, label = label.trim()))
+
+    suspend fun updateCustomUnit(unit: CustomUnitEntity, oldLabel: String) {
+        stockDao.updateCustomUnit(unit)
+        stockDao.renameUnitInStockItems(unit.businessId, oldLabel, unit.label)
+    }
+
+    suspend fun deleteCustomUnit(unit: CustomUnitEntity) = stockDao.deleteCustomUnit(unit)
+
+    suspend fun renameUnitInStockItems(businessId: Long, oldUnit: String, newUnit: String) =
+        stockDao.renameUnitInStockItems(businessId, oldUnit, newUnit)
 
     suspend fun recordItemizedGaveTransaction(
         businessId: Long,
@@ -203,20 +331,20 @@ class KhataRepository(private val db: AppDatabase) {
 
         if (deductFromStock) {
             val moveNote = "Sold via You Gave"
+            val ingredientsByParent = stockDao.getAllIngredientsOnce(businessId).groupBy { it.parentItemId }
+            val liveCache = mutableMapOf<Long, StockItemEntity>()
             deductions.forEach { (item, qty, unitRate) ->
                 if (qty > 0) {
-                    val updatedQty = (item.quantity - qty).coerceAtLeast(0.0)
-                    stockDao.updateItem(item.copy(quantity = updatedQty, updatedAt = timestamp))
-                    stockDao.insertMovement(
-                        StockMovementEntity(
-                            businessId = businessId,
-                            itemId = item.id,
-                            type = StockMoveType.OUT,
-                            quantity = qty,
-                            unitPrice = unitRate,
-                            note = moveNote,
-                            timestamp = timestamp
-                        )
+                    liveCache.putIfAbsent(item.id, item)
+                    deductStockRecursively(
+                        businessId = businessId,
+                        itemId = item.id,
+                        qtyToDeduct = qty,
+                        unitPriceForLeaf = unitRate,
+                        note = moveNote,
+                        timestamp = timestamp,
+                        ingredientsByParent = ingredientsByParent,
+                        liveItemCache = liveCache
                     )
                 }
             }
@@ -229,6 +357,170 @@ class KhataRepository(private val db: AppDatabase) {
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>> = billDao.getDeletedBills(businessId)
     fun getItemsForBill(billId: Long): Flow<List<BillItemEntity>> = billDao.getItemsForBill(billId)
     suspend fun getItemsForBillOnce(billId: Long): List<BillItemEntity> = billDao.getItemsForBillOnce(billId)
+
+    /**
+     * Combines all unpaid goods for a customer (using FIFO allocation of received payments
+     * against oldest You Gave entries) into a single payment-request bill without duplicating
+     * ledger entries or stock movements.
+     */
+    suspend fun createCombinedPaymentRequestBill(
+        businessId: Long,
+        partyId: Long,
+        customerName: String
+    ): Long? {
+        val txs = partyDao.getTransactionsForPartyOnce(partyId)
+        val partyBills = billDao.getBillsForPartyOnce(businessId, partyId)
+        val existingRequestBill = partyBills
+            .filter { it.paymentMode == BillPaymentMode.PAYMENT_REQUEST }
+            .maxByOrNull { it.timestamp }
+        val saleBills = partyBills.filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
+
+        val gaveTxs = txs.filter { it.type == PartyTxType.GAVE }
+        val totalGave = gaveTxs.sumOf { it.amount }
+        val totalGot = txs.filter { it.type == PartyTxType.GOT }.sumOf { it.amount }
+        val netDue = totalGave - totalGot
+        if (netDue <= 0.0) return null
+
+        var remainingPaid = totalGot
+        val usedBillIds = mutableSetOf<Long>()
+        val unpaidItemsRaw = mutableListOf<Triple<String, Double, Double>>() // desc, qty, rate
+        val legacyBillNumRegex = Regex("^Bill\\s*#(\\d+)", RegexOption.IGNORE_CASE)
+
+        for (tx in gaveTxs) {
+            if (remainingPaid >= tx.amount - 0.01) {
+                remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
+                val paidBill = saleBills.firstOrNull {
+                    it.id !in usedBillIds && it.timestamp == tx.timestamp
+                }
+                if (paidBill != null) usedBillIds.add(paidBill.id)
+                continue
+            }
+
+            val partialOnThisTx = remainingPaid
+            remainingPaid = 0.0
+
+            val matchedBill = saleBills.firstOrNull {
+                it.id !in usedBillIds &&
+                    it.timestamp == tx.timestamp &&
+                    kotlin.math.abs(it.grandTotal - tx.amount) < 0.01
+            } ?: saleBills.firstOrNull {
+                it.id !in usedBillIds && it.timestamp == tx.timestamp
+            } ?: legacyBillNumRegex.find(tx.note.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { num ->
+                saleBills.firstOrNull { it.id !in usedBillIds && it.billNumber == num }
+            } ?: saleBills.firstOrNull {
+                it.id !in usedBillIds &&
+                    kotlin.math.abs(it.grandTotal - tx.amount) < 0.01 &&
+                    kotlin.math.abs(it.timestamp - tx.timestamp) <= 60_000L
+            }
+
+            val cleanNote = tx.note
+                .replace(legacyBillNumRegex, "")
+                .replace(Regex("^[·\\-\\s]+"), "")
+                .trim()
+
+            if (matchedBill != null) {
+                usedBillIds.add(matchedBill.id)
+                val bItems = billDao.getItemsForBillOnce(matchedBill.id)
+                if (bItems.isNotEmpty()) {
+                    bItems.forEach { bi ->
+                        unpaidItemsRaw.add(Triple(bi.description.trim(), bi.quantity, bi.unitPrice))
+                    }
+                } else {
+                    val unpaidPart = (tx.amount - partialOnThisTx).coerceAtLeast(0.0)
+                    if (unpaidPart > 0.0) {
+                        unpaidItemsRaw.add(Triple(cleanNote.ifBlank { "Goods / Sale" }, 1.0, unpaidPart))
+                    }
+                }
+            } else {
+                val unpaidPart = (tx.amount - partialOnThisTx).coerceAtLeast(0.0)
+                if (unpaidPart > 0.0) {
+                    unpaidItemsRaw.add(Triple(cleanNote.ifBlank { "Goods / Sale" }, 1.0, unpaidPart))
+                }
+            }
+        }
+
+        // Combine identical (description + unitPrice) rows cleanly
+        val grouped = LinkedHashMap<Pair<String, Double>, Triple<String, Double, Double>>()
+        unpaidItemsRaw.forEach { (desc, qty, price) ->
+            val roundedRate = kotlin.math.round(price * 100.0) / 100.0
+            val key = desc.lowercase() to roundedRate
+            val existing = grouped[key]
+            if (existing == null) {
+                grouped[key] = Triple(desc, qty, price)
+            } else {
+                grouped[key] = Triple(existing.first, existing.second + qty, existing.third)
+            }
+        }
+
+        val combinedItems = if (grouped.isNotEmpty()) {
+            grouped.values.map { (desc, qty, price) ->
+                BillItemEntity(
+                    billId = 0,
+                    description = desc,
+                    quantity = qty,
+                    unitPrice = price,
+                    total = qty * price
+                )
+            }
+        } else {
+            listOf(
+                BillItemEntity(
+                    billId = 0,
+                    description = "Pending Account Balance",
+                    quantity = 1.0,
+                    unitPrice = netDue,
+                    total = netDue
+                )
+            )
+        }
+
+        val rawSubtotal = combinedItems.sumOf { it.total }
+        val finalSubtotal = maxOf(rawSubtotal, netDue)
+        val note = if (finalSubtotal - netDue > 0.01) {
+            "Combined unpaid goods bill (previous payments deducted)"
+        } else {
+            "Combined unpaid goods bill"
+        }
+        val now = System.currentTimeMillis()
+
+        val billId = if (existingRequestBill != null) {
+            billDao.updateBill(
+                existingRequestBill.copy(
+                    customerName = customerName.trim(),
+                    subtotal = finalSubtotal,
+                    taxPercent = 0.0,
+                    discountPercent = 0.0,
+                    grandTotal = netDue,
+                    notes = note,
+                    terms = "",
+                    timestamp = now
+                )
+            )
+            billDao.deleteItemsForBill(existingRequestBill.id)
+            existingRequestBill.id
+        } else {
+            val nextNum = billDao.getMaxBillNumber(businessId) + 1
+            billDao.insertBill(
+                BillEntity(
+                    businessId = businessId,
+                    billNumber = nextNum,
+                    partyId = partyId,
+                    customerName = customerName.trim(),
+                    subtotal = finalSubtotal,
+                    taxPercent = 0.0,
+                    discountPercent = 0.0,
+                    grandTotal = netDue,
+                    paymentMode = BillPaymentMode.PAYMENT_REQUEST,
+                    notes = note,
+                    terms = "",
+                    colorIndex = 0,
+                    timestamp = now
+                )
+            )
+        }
+        billDao.insertBillItems(combinedItems.map { it.copy(id = 0, billId = billId) })
+        return billId
+    }
 
     suspend fun saveBill(
         businessId: Long,

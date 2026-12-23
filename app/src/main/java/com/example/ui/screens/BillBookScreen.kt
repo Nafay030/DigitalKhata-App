@@ -101,9 +101,9 @@ fun BillBookScreen(
         }
     }
 
-    val totalSale = filtered.sumOf {
-        it.grandTotal
-    }
+    val totalSale = filtered
+        .filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
+        .sumOf { it.grandTotal }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -286,6 +286,17 @@ fun BillBookScreen(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                                             )
                                         }
+                                    } else if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = KhataRed.copy(alpha = 0.12f)
+                                        ) {
+                                            Text(
+                                                "Payment Due",
+                                                style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.SemiBold),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -346,7 +357,12 @@ fun BillBookScreen(
             title = { Text("Filter Bills", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    listOf("ALL" to "All bills", BillPaymentMode.CASH_IN to "Cash In", BillPaymentMode.CREDIT to "Credit").forEach { (k, label) ->
+                    listOf(
+                        "ALL" to "All bills",
+                        BillPaymentMode.CASH_IN to "Cash In",
+                        BillPaymentMode.CREDIT to "Credit",
+                        BillPaymentMode.PAYMENT_REQUEST to "Payment Due"
+                    ).forEach { (k, label) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { paymentFilter = k; showFilterDialog = false }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically

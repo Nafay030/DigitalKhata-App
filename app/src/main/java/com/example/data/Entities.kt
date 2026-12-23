@@ -34,6 +34,7 @@ object BillPaymentMode {
     const val CASH_IN = "CASH_IN"
     const val CREDIT = "CREDIT"
     const val PARTIAL = "PARTIAL"
+    const val PAYMENT_REQUEST = "PAYMENT_REQUEST"
 }
 
 @Entity(tableName = "businesses")
@@ -152,6 +153,39 @@ data class StockMovementEntity(
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "item_ingredients")
+data class ItemIngredientEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val businessId: Long,
+    val parentItemId: Long,
+    val ingredientItemId: Long,
+    val quantityRequired: Double
+)
+
+object StockRecipeHelper {
+    /**
+     * Returns the maximum whole units of [itemId] that can be made from current ingredient stock,
+     * or null if [itemId] has no recipe (is a regular stock item).
+     */
+    fun canMakeUnits(
+        itemId: Long,
+        itemsById: Map<Long, StockItemEntity>,
+        ingredientsByParent: Map<Long, List<ItemIngredientEntity>>,
+        visited: Set<Long> = emptySet()
+    ): Double? {
+        if (itemId in visited) return null
+        val recipe = ingredientsByParent[itemId].orEmpty().filter { it.quantityRequired > 0.0 }
+        if (recipe.isEmpty()) return null
+        val nextVisited = visited + itemId
+        return recipe.minOfOrNull { ing ->
+            val avail = canMakeUnits(ing.ingredientItemId, itemsById, ingredientsByParent, nextVisited)
+                ?: itemsById[ing.ingredientItemId]?.quantity
+                ?: 0.0
+            kotlin.math.floor((avail / ing.quantityRequired).coerceAtLeast(0.0) + 1e-9)
+        } ?: 0.0
+    }
+}
 
 @Entity(tableName = "bills")
 data class BillEntity(

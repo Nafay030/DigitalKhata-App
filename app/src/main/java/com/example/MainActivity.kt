@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.BillPaymentMode
 import com.example.data.CashTxType
 import com.example.ui.components.KhataHeaderBrush
 import com.example.ui.screens.AddItemScreen
@@ -141,6 +142,7 @@ fun DigitalKhataApp(
     val hideBalance by viewModel.hideBalance.collectAsStateWithLifecycle()
     val cashEntries by viewModel.cashEntries.collectAsStateWithLifecycle()
     val stockItems by viewModel.stockItems.collectAsStateWithLifecycle()
+    val allIngredients by viewModel.allIngredients.collectAsStateWithLifecycle()
     val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
     val customUnits by viewModel.customUnits.collectAsStateWithLifecycle()
     val pendingYouGavePartyId by viewModel.pendingYouGavePartyId.collectAsStateWithLifecycle()
@@ -169,7 +171,9 @@ fun DigitalKhataApp(
             cashEntries.filter { it.type == CashTxType.OUT }.sumOf { it.amount }
     }
     val monthSales = remember(bills) {
-        bills.filter { Formatters.isSameMonth(it.timestamp) }.sumOf { it.grandTotal }
+        bills.filter {
+            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST && Formatters.isSameMonth(it.timestamp)
+        }.sumOf { it.grandTotal }
     }
     val monthExpense = remember(expenses) {
         expenses.filter { Formatters.isSameMonth(it.timestamp) }.sumOf { it.amount }
@@ -324,6 +328,7 @@ fun DigitalKhataApp(
                             onOpenBusinessSwitcher = { showBusinessSwitcher = true },
                             onNavigate = viewModel::navigate,
                             onAddParty = viewModel::addParty,
+                            onRequestPayment = viewModel::requestCombinedPaymentBill,
                             onBack = viewModel::popBack
                         )
                         is Screen.PartyDetail -> {
@@ -332,6 +337,7 @@ fun DigitalKhataApp(
                                 party = party,
                                 activeBusiness = activeBusiness,
                                 stockItems = stockItems,
+                                allIngredients = allIngredients,
                                 bills = bills,
                                 reopenYouGaveSheet = pendingYouGavePartyId == screen.partyId,
                                 onConsumedReopenSheet = viewModel::consumePendingYouGaveParty,
@@ -373,6 +379,7 @@ fun DigitalKhataApp(
                         is Screen.StockBook -> StockBookScreen(
                             activeBusiness = activeBusiness,
                             items = stockItems,
+                            allIngredients = allIngredients,
                             movements = stockMovements,
                             onBack = viewModel::popBack,
                             onItemClick = { id -> viewModel.navigate(Screen.StockDetail(id)) },
@@ -382,21 +389,31 @@ fun DigitalKhataApp(
                             val item = stockItems.firstOrNull { it.id == screen.itemId }
                             StockDetailScreen(
                                 item = item,
+                                allItems = stockItems,
+                                allIngredients = allIngredients,
                                 movementsFlow = viewModel.movementsForStockItem(screen.itemId),
                                 onBack = viewModel::popBack,
                                 onEditClick = { id -> viewModel.navigate(Screen.AddItem(itemId = id)) },
+                                onOpenIngredient = { id -> viewModel.navigate(Screen.StockDetail(id)) },
                                 onRecordMovement = viewModel::recordStockMovement,
                                 onDeleteItem = viewModel::deleteStockItem
                             )
                         }
                         is Screen.AddItem -> {
                             val existing = screen.itemId?.let { id -> stockItems.firstOrNull { it.id == id } }
+                            val existingIngredients = remember(existing?.id, allIngredients) {
+                                existing?.let { e -> allIngredients.filter { it.parentItemId == e.id } }.orEmpty()
+                            }
                             AddItemScreen(
                                 existingItem = existing,
+                                allStockItems = stockItems,
+                                existingIngredients = existingIngredients,
                                 customUnits = customUnits,
                                 onAddCustomUnit = viewModel::addCustomUnit,
+                                onRenameUnit = viewModel::renameUnit,
+                                onDeleteUnit = viewModel::deleteUnit,
                                 onBack = viewModel::popBack,
-                                onSave = { name, category, unit, salePrice, barcode, purchasePrice, lowStock, openingQty, photoPath ->
+                                onSave = { name, category, unit, salePrice, barcode, purchasePrice, lowStock, openingQty, photoPath, ingredients ->
                                     if (existing == null) {
                                         viewModel.addStockItem(
                                             name = name,
@@ -408,6 +425,7 @@ fun DigitalKhataApp(
                                             category = category,
                                             barcode = barcode,
                                             photoPath = photoPath,
+                                            ingredients = ingredients,
                                             reopenYouGavePartyId = screen.returnToYouGavePartyId
                                         )
                                     } else {
@@ -420,9 +438,10 @@ fun DigitalKhataApp(
                                                 barcode = barcode,
                                                 purchasePrice = purchasePrice,
                                                 lowStockThreshold = lowStock,
-                                                quantity = openingQty,
+                                                quantity = if (ingredients.isNotEmpty()) 0.0 else openingQty,
                                                 photoPath = photoPath
                                             ),
+                                            ingredients = ingredients,
                                             popAfterSave = true
                                         )
                                     }

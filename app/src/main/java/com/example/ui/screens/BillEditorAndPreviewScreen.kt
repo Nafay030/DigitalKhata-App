@@ -552,7 +552,11 @@ fun BillPreviewScreen(
                                     border = BorderStroke(1.dp, BillRule)
                                 ) {
                                     Text(
-                                        text = bill.paymentMode.replace("_", " "),
+                                        text = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
+                                            "PAYMENT DUE"
+                                        } else {
+                                            bill.paymentMode.replace("_", " ")
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = BillInk,
                                             fontWeight = FontWeight.Bold
@@ -719,6 +723,15 @@ fun BillPreviewScreen(
                                     "-${Formatters.formatRs(bill.subtotal * bill.discountPercent / 100.0)}"
                                 )
                             }
+                            val alreadyPaid = if (bill.taxPercent == 0.0 && bill.discountPercent == 0.0) {
+                                (bill.subtotal - bill.grandTotal).takeIf { it > 0.01 } ?: 0.0
+                            } else 0.0
+                            if (alreadyPaid > 0.0) {
+                                InvoiceSummaryRow(
+                                    "Already Paid",
+                                    "-${Formatters.formatRs(alreadyPaid)}"
+                                )
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             HorizontalDivider(color = BillInk, thickness = 1.5.dp)
                             Spacer(modifier = Modifier.height(2.dp))
@@ -728,7 +741,7 @@ fun BillPreviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "Grand Total",
+                                    if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Balance Due" else "Grand Total",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         color = BillInk,
                                         fontWeight = FontWeight.Bold

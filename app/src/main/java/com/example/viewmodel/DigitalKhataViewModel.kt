@@ -11,7 +11,9 @@ import com.example.data.BillEntity
 import com.example.data.BillItemEntity
 import com.example.data.BusinessEntity
 import com.example.data.CashEntryEntity
+import com.example.data.CustomUnitEntity
 import com.example.data.ExpenseEntity
+import com.example.data.ItemIngredientEntity
 import com.example.data.KhataRepository
 import com.example.data.PartyEntity
 import com.example.data.PartyTransactionEntity
@@ -19,6 +21,7 @@ import com.example.data.PartyTxType
 import com.example.data.PartyType
 import com.example.data.SalaryPaymentEntity
 import com.example.data.StaffEntity
+import com.example.data.StockDefaults
 import com.example.data.StockItemEntity
 import com.example.data.StockMovementEntity
 import com.example.util.Formatters
@@ -155,10 +158,46 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         .flatMapLatest { repository.getStockMovements(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val customUnits: StateFlow<List<String>> = bizIdFlow
-        .flatMapLatest { repository.getCustomUnits(it) }
-        .map { list -> list.map { it.label } }
+    val allIngredients: StateFlow<List<ItemIngredientEntity>> = bizIdFlow
+        .flatMapLatest { repository.getAllIngredients(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val customUnitEntities: StateFlow<List<CustomUnitEntity>> = bizIdFlow
+        .flatMapLatest { repository.getCustomUnits(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _hiddenDefaultUnits = MutableStateFlow(
+        prefs.getStringSet("hidden_default_units", emptySet())?.toSet().orEmpty()
+    )
+    private val _renamedDefaultUnits = MutableStateFlow(loadRenamedDefaultUnits())
+
+    val customUnits: StateFlow<List<String>> = combine(
+        customUnitEntities,
+        _hiddenDefaultUnits,
+        _renamedDefaultUnits
+    ) { customList, hidden, renamed ->
+        val defaults = StockDefaults.units
+            .filter { it !in hidden }
+            .map { renamed[it] ?: it }
+        (defaults + customList.map { it.label }).distinct()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StockDefaults.units)
+
+    private fun loadRenamedDefaultUnits(): Map<String, String> {
+        val raw = prefs.getString("renamed_default_units", "") ?: ""
+        if (raw.isBlank()) return emptyMap()
+        return raw.split("\n").mapNotNull { line ->
+            val parts = line.split("\t", limit = 2)
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                parts[0] to parts[1]
+            } else null
+        }.toMap()
+    }
+
+    private fun saveRenamedDefaultUnits(map: Map<String, String>) {
+        val serialized = map.entries.joinToString("\n") { "${it.key}\t${it.value}" }
+        prefs.edit().putString("renamed_default_units", serialized).apply()
+        _renamedDefaultUnits.value = map
+    }
 
     private val _pendingYouGavePartyId = MutableStateFlow<Long?>(null)
     val pendingYouGavePartyId: StateFlow<Long?> = _pendingYouGavePartyId.asStateFlow()
@@ -535,9 +574,75 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
 
     fun addCustomUnit(label: String) {
         val bizId = requireBizId() ?: return
+        val clean = label.trim()
+        if (clean.isBlank()) return
         viewModelScope.launch {
-            repository.addCustomUnit(bizId, label)
-            toast("Unit \"$label\" added")
+            // If it was a previously hidden default unit, simply unhide it
+            if (clean in _hiddenDefaultUnits.value) {
+                val updated = _hiddenDefaultUnits.value - clean
+                prefs.edit().putStringSet("hidden_default_units", updated).apply()
+                _hiddenDefaultUnits.value = updated
+            } else {
+                repository.addCustomUnit(bizId, clean)
+            }
+            toast("Unit \"$clean\" added")
+        }
+    }
+
+    fun renameUnit(oldLabel: String, newLabel: String) {
+        val bizId = requireBizId() ?: return
+        val cleanNew = newLabel.trim()
+        if (cleanNew.isBlank() || cleanNew == oldLabel) return
+        viewModelScope.launch {
+            val customMatch = customUnitEntities.value.firstOrNull { it.label == oldLabel }
+            if (customMatch != null) {
+                repository.updateCustomUnit(customMatch.copy(label = cleanNew), oldLabel)
+            } else {
+                val renamedMap = _renamedDefaultUnits.value.toMutableMap()
+                val originalKey = renamedMap.entries.firstOrNull { it.value == oldLabel }?.key
+                    ?: StockDefaults.units.firstOrNull { it == oldLabel }
+                if (originalKey != null) {
+                    renamedMap[originalKey] = cleanNew
+                    saveRenamedDefaultUnits(renamedMap)
+                }
+                repository.renameUnitInStockItems(bizId, oldLabel, cleanNew)
+            }
+            toast("Unit renamed to \"$cleanNew\"")
+        }
+    }
+
+    fun deleteUnit(label: String) {
+        viewModelScope.launch {
+            val customMatch = customUnitEntities.value.firstOrNull { it.label == label }
+            if (customMatch != null) {
+                repository.deleteCustomUnit(customMatch)
+            } else {
+                val renamedMap = _renamedDefaultUnits.value.toMutableMap()
+                val originalKey = renamedMap.entries.firstOrNull { it.value == label }?.key
+                    ?: StockDefaults.units.firstOrNull { it == label }
+                if (originalKey != null) {
+                    val updatedHidden = _hiddenDefaultUnits.value + originalKey
+                    prefs.edit().putStringSet("hidden_default_units", updatedHidden).apply()
+                    _hiddenDefaultUnits.value = updatedHidden
+                    if (renamedMap.remove(originalKey) != null) {
+                        saveRenamedDefaultUnits(renamedMap)
+                    }
+                }
+            }
+            toast("Unit deleted")
+        }
+    }
+
+    fun requestCombinedPaymentBill(partyId: Long, customerName: String) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            val billId = repository.createCombinedPaymentRequestBill(bizId, partyId, customerName)
+            if (billId != null) {
+                toast("Combined unpaid bill ready")
+                navigate(Screen.BillPreview(billId))
+            } else {
+                toast("No unpaid balance found")
+            }
         }
     }
 
@@ -555,23 +660,25 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         category: String = "",
         barcode: String = "",
         photoPath: String = "",
+        ingredients: List<Pair<Long, Double>> = emptyList(),
         reopenYouGavePartyId: Long? = null
     ) {
         val bizId = requireBizId() ?: return
         viewModelScope.launch {
             repository.addStockItem(
-                StockItemEntity(
+                item = StockItemEntity(
                     businessId = bizId,
                     name = name.trim(),
                     unit = unit.trim().ifBlank { "Pieces (pcs)" },
-                    quantity = qty,
+                    quantity = if (ingredients.isNotEmpty()) 0.0 else qty,
                     purchasePrice = purchasePrice,
                     salePrice = salePrice,
                     lowStockThreshold = lowStock,
                     category = category.trim(),
                     barcode = barcode.trim(),
                     photoPath = photoPath
-                )
+                ),
+                ingredients = ingredients
             )
             toast("Item saved for quick select")
             if (reopenYouGavePartyId != null) {
@@ -583,9 +690,13 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun updateStockItem(item: StockItemEntity, popAfterSave: Boolean = false) {
+    fun updateStockItem(
+        item: StockItemEntity,
+        ingredients: List<Pair<Long, Double>>? = null,
+        popAfterSave: Boolean = false
+    ) {
         viewModelScope.launch {
-            repository.updateStockItem(item)
+            repository.updateStockItem(item, ingredients)
             toast("Item updated")
             if (popAfterSave && currentScreen.value is Screen.AddItem) {
                 popBack()

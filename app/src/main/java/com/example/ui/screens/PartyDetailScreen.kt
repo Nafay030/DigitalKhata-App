@@ -53,7 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
+import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
+import com.example.data.ItemIngredientEntity
 import com.example.data.PartyEntity
 import com.example.data.PartyTransactionEntity
 import com.example.data.PartyTxType
@@ -80,6 +82,7 @@ fun PartyDetailScreen(
     party: PartyEntity?,
     activeBusiness: BusinessEntity?,
     stockItems: List<StockItemEntity>,
+    allIngredients: List<ItemIngredientEntity>,
     bills: List<BillEntity>,
     reopenYouGaveSheet: Boolean,
     onConsumedReopenSheet: () -> Unit,
@@ -143,12 +146,15 @@ fun PartyDetailScreen(
         }.reversed()
     }
 
-    val partyBills = remember(bills, party.id) {
-        bills.filter { it.partyId == party.id }
+    val saleBills = remember(bills) {
+        bills.filter { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
     }
-    val billIdByTxId = remember(txs, partyBills, bills, party.id) {
+    val partyBills = remember(saleBills, party.id) {
+        saleBills.filter { it.partyId == party.id }
+    }
+    val billIdByTxId = remember(txs, partyBills, saleBills, party.id) {
         txs.mapNotNull { tx ->
-            val matched = findLinkedBill(tx, partyBills, bills, party.id)
+            val matched = findLinkedBill(tx, partyBills, saleBills, party.id)
             matched?.id?.let { tx.id to it }
         }.toMap()
     }
@@ -417,11 +423,12 @@ fun PartyDetailScreen(
         YouGaveItemsBottomSheet(
             partyName = party.name,
             stockItems = stockItems,
+            allIngredients = allIngredients,
             onCreateNewItem = {
                 showYouGaveItemsSheet = false
                 onCreateNewItem()
             },
-            onSaveItemizedSale = { total, note, deductions, deduct, createBill ->
+            onSaveItemizedSale = { total, note, deductions, deduct ->
                 val billItems = deductions.map { (item, qty, rate) ->
                     val unitShort = item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }
                     BillItemEntity(
@@ -432,22 +439,18 @@ fun PartyDetailScreen(
                         total = qty * rate
                     )
                 }
-                onAddItemizedSale(party.name, total, note, deductions, deduct, billItems, createBill)
+                onAddItemizedSale(party.name, total, note, deductions, deduct, billItems, true)
                 showYouGaveItemsSheet = false
             },
-            onSaveManualAmount = { amt, note, createBill ->
-                if (createBill) {
-                    val billItem = BillItemEntity(
-                        billId = 0,
-                        description = note.trim().ifBlank { "Sale / Goods" },
-                        quantity = 1.0,
-                        unitPrice = amt,
-                        total = amt
-                    )
-                    onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
-                } else {
-                    onAddTransaction(amt, PartyTxType.GAVE, note)
-                }
+            onSaveManualAmount = { amt, note ->
+                val billItem = BillItemEntity(
+                    billId = 0,
+                    description = note.trim().ifBlank { "Sale / Goods" },
+                    quantity = 1.0,
+                    unitPrice = amt,
+                    total = amt
+                )
+                onAddItemizedSale(party.name, amt, note, emptyList(), false, listOf(billItem), true)
                 showYouGaveItemsSheet = false
             },
             onDismiss = { showYouGaveItemsSheet = false }

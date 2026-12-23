@@ -90,6 +90,7 @@ fun PartiesScreen(
     onOpenBusinessSwitcher: () -> Unit,
     onNavigate: (Screen) -> Unit,
     onAddParty: (name: String, phone: String, accountNumber: String, type: String) -> Unit,
+    onRequestPayment: (partyId: Long, partyName: String) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -420,12 +421,12 @@ fun PartiesScreen(
                             hideBalance = hideBalance,
                             onClick = { onNavigate(Screen.PartyDetail(item.party.id)) },
                             onActionClick = {
-                                val balText = if (item.ledgerNet > 0) {
-                                    "Reminder from ${activeBusiness?.name ?: "Digital Khata"}: Rs ${Formatters.formatAmount(item.ledgerNet)} is pending on your account."
+                                if (item.ledgerNet > 0) {
+                                    onRequestPayment(item.party.id, item.party.name)
                                 } else {
-                                    "Update from ${activeBusiness?.name ?: "Digital Khata"}: Rs ${Formatters.formatAmount(-item.ledgerNet)} credit balance on your account."
+                                    val balText = "Update from ${activeBusiness?.name ?: "Digital Khata"}: Rs ${Formatters.formatAmount(-item.ledgerNet)} credit balance on your account."
+                                    ShareAndPdfHelper.shareText(context, "Ledger Update - ${item.party.name}", balText)
                                 }
-                                ShareAndPdfHelper.shareText(context, "Ledger Update - ${item.party.name}", balText)
                             }
                         )
                         HorizontalDivider(

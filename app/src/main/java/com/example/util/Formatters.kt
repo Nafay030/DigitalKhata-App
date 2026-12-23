@@ -23,6 +23,7 @@ import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
+import com.example.data.BillPaymentMode
 import com.example.data.BusinessEntity
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -514,7 +515,11 @@ object ShareAndPdfHelper {
         canvas.drawText(Formatters.formatDateOnly(bill.timestamp), width - padX, y + 12f, rightSub)
         canvas.drawText(Formatters.formatTimeOnly(bill.timestamp), width - padX, y + 42f, rightMuted)
 
-        val statusLabel = bill.paymentMode.replace("_", " ")
+        val statusLabel = if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) {
+            "PAYMENT DUE"
+        } else {
+            bill.paymentMode.replace("_", " ")
+        }
         val badgeWidth = badgeTextPaint.measureText(statusLabel) + 40f
         val badgeRect = RectF(width - padX - badgeWidth, y + 60f, width - padX, y + 102f)
         canvas.drawRoundRect(badgeRect, 12f, 12f, headerBgPaint)
@@ -617,10 +622,23 @@ object ShareAndPdfHelper {
                 rightBold
             )
         }
+        val alreadyPaid = if (bill.taxPercent == 0.0 && bill.discountPercent == 0.0) {
+            (bill.subtotal - bill.grandTotal).takeIf { it > 0.01 } ?: 0.0
+        } else 0.0
+        if (alreadyPaid > 0.0) {
+            rightY += 40f
+            canvas.drawText("Already Paid", padX, rightY, subPaint)
+            canvas.drawText("-${Formatters.formatRs(alreadyPaid)}", width - padX, rightY, rightBold)
+        }
         rightY += 28f
         canvas.drawLine(padX, rightY, width - padX, rightY, inkRulePaint)
         rightY += 50f
-        canvas.drawText("Grand Total", padX, rightY, totalPaint)
+        canvas.drawText(
+            if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) "Balance Due" else "Grand Total",
+            padX,
+            rightY,
+            totalPaint
+        )
         canvas.drawText(Formatters.formatRs(bill.grandTotal), width - padX, rightY, totalRight)
 
         // Footer bar

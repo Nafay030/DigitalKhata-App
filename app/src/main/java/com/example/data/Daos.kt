@@ -64,6 +64,9 @@ interface PartyDao {
     @Query("SELECT * FROM party_transactions WHERE partyId = :partyId AND isDeleted = 0 ORDER BY timestamp ASC")
     fun getTransactionsForParty(partyId: Long): Flow<List<PartyTransactionEntity>>
 
+    @Query("SELECT * FROM party_transactions WHERE partyId = :partyId AND isDeleted = 0 ORDER BY timestamp ASC")
+    suspend fun getTransactionsForPartyOnce(partyId: Long): List<PartyTransactionEntity>
+
     @Query("SELECT * FROM party_transactions WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedTransactions(businessId: Long): Flow<List<PartyTransactionEntity>>
 
@@ -150,12 +153,45 @@ interface StockDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomUnit(unit: CustomUnitEntity): Long
+
+    @Update
+    suspend fun updateCustomUnit(unit: CustomUnitEntity)
+
+    @Delete
+    suspend fun deleteCustomUnit(unit: CustomUnitEntity)
+
+    @Query("UPDATE stock_items SET unit = :newUnit WHERE businessId = :businessId AND unit = :oldUnit")
+    suspend fun renameUnitInStockItems(businessId: Long, oldUnit: String, newUnit: String)
+
+    @Query("SELECT * FROM stock_items WHERE id = :id LIMIT 1")
+    suspend fun getItemByIdOnce(id: Long): StockItemEntity?
+
+    @Query("SELECT * FROM item_ingredients WHERE businessId = :businessId ORDER BY id ASC")
+    fun getAllIngredients(businessId: Long): Flow<List<ItemIngredientEntity>>
+
+    @Query("SELECT * FROM item_ingredients WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun getAllIngredientsOnce(businessId: Long): List<ItemIngredientEntity>
+
+    @Query("SELECT * FROM item_ingredients WHERE parentItemId = :parentItemId ORDER BY id ASC")
+    suspend fun getIngredientsForItemOnce(parentItemId: Long): List<ItemIngredientEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertIngredients(ingredients: List<ItemIngredientEntity>)
+
+    @Query("DELETE FROM item_ingredients WHERE parentItemId = :parentItemId")
+    suspend fun deleteIngredientsForItem(parentItemId: Long)
+
+    @Query("DELETE FROM item_ingredients WHERE parentItemId = :itemId OR ingredientItemId = :itemId")
+    suspend fun deleteIngredientReferences(itemId: Long)
 }
 
 @Dao
 interface BillDao {
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND isDeleted = 0 ORDER BY timestamp DESC")
     fun getBills(businessId: Long): Flow<List<BillEntity>>
+
+    @Query("SELECT * FROM bills WHERE businessId = :businessId AND partyId = :partyId AND isDeleted = 0 ORDER BY timestamp ASC")
+    suspend fun getBillsForPartyOnce(businessId: Long, partyId: Long): List<BillEntity>
 
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>>
