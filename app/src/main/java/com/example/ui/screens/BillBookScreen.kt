@@ -64,9 +64,7 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
-import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
@@ -136,7 +134,7 @@ fun BillBookScreen(
                     )
                     Text(
                         text = Formatters.formatRs(totalSale),
-                        style = MaterialTheme.typography.titleLarge.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -163,11 +161,11 @@ fun BillBookScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.CalendarMonth, contentDescription = "Start date", tint = BrandOrange, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = "Start date", tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = startDate?.let { Formatters.formatDateOnly(it) } ?: "Start Date",
-                            style = MaterialTheme.typography.labelLarge.copy(color = KhataRed, fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold)
                         )
                     }
                     Box(modifier = Modifier.width(1.dp).height(26.dp).background(MaterialTheme.khataColors.divider))
@@ -179,11 +177,11 @@ fun BillBookScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.CalendarMonth, contentDescription = "End date", tint = BrandOrange, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = "End date", tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = endDate?.let { Formatters.formatDateOnly(it) } ?: "End Date",
-                            style = MaterialTheme.typography.labelLarge.copy(color = KhataRed, fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold)
                         )
                     }
                 }
@@ -196,7 +194,7 @@ fun BillBookScreen(
                 ) {
                     Text(
                         "Clear Dates",
-                        style = MaterialTheme.typography.labelSmall.copy(color = BrandOrange, fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.clickable {
                             startDate = null
                             endDate = null
@@ -252,7 +250,7 @@ fun BillBookScreen(
                             BillSectionHeader(
                                 title = "Pending",
                                 count = pendingBills.size,
-                                accentColor = KhataRed,
+                                accentColor = MaterialTheme.khataColors.negative,
                                 bgColor = MaterialTheme.khataColors.redSoft,
                                 isPending = true
                             )
@@ -273,7 +271,7 @@ fun BillBookScreen(
                             BillSectionHeader(
                                 title = "Paid",
                                 count = paidBills.size,
-                                accentColor = KhataGreen,
+                                accentColor = MaterialTheme.khataColors.positive,
                                 bgColor = MaterialTheme.khataColors.greenSoft,
                                 isPending = false
                             )
@@ -435,15 +433,15 @@ private fun BillListRow(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent,
-                        border = BorderStroke(1.dp, KhataRed.copy(alpha = 0.6f))
+                        border = BorderStroke(1.dp, MaterialTheme.khataColors.negative.copy(alpha = 0.6f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Person, contentDescription = null, tint = KhataRed, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.khataColors.negative, modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(3.dp))
-                            Text(bill.customerName, style = MaterialTheme.typography.labelSmall.copy(color = KhataRed))
+                            Text(bill.customerName, style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.negative))
                         }
                     }
                 }
@@ -467,11 +465,11 @@ private fun BillListRow(
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = KhataRed.copy(alpha = 0.12f)
+                        color = MaterialTheme.khataColors.redSoft
                     ) {
                         Text(
                             text = if (label == "Pending") "Pending" else "$label · Pending",
-                            style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                         )
                     }
@@ -481,7 +479,7 @@ private fun BillListRow(
         Text(
             text = Formatters.formatRs(bill.grandTotal),
             style = MaterialTheme.typography.titleMedium.copy(
-                color = if (isPaid) KhataGreen else KhataRed,
+                color = if (isPaid) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
                 fontWeight = FontWeight.Bold
             )
         )

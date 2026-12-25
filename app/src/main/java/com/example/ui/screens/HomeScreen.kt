@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.BusinessEntity
 import com.example.data.PartyType
 import com.example.data.StockItemEntity
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.BrandOrangeDeep
-import com.example.ui.theme.KhataAmber
-import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
+import com.example.ui.components.KhataHorizontalBrush
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.viewmodel.PartyWithBalance
@@ -144,7 +141,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Filled.Menu,
                                 contentDescription = "Open menu",
-                                tint = BrandOrangeDeep
+                                tint = MaterialTheme.khataColors.brandAccent
                             )
                         }
                         Text(
@@ -179,7 +176,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                 contentDescription = if (isDarkMode) "Switch to light mode" else "Switch to dark mode",
-                                tint = BrandOrange,
+                                tint = MaterialTheme.khataColors.brandAccent,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -200,7 +197,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Notifications,
                                     contentDescription = "Reminders and alerts",
-                                    tint = KhataAmber,
+                                    tint = MaterialTheme.khataColors.warning,
                                     modifier = Modifier.size(23.dp)
                                 )
                             }
@@ -212,7 +209,7 @@ fun HomeScreen(
                                     .padding(top = 6.dp, end = 6.dp)
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(KhataRed)
+                                    .background(MaterialTheme.khataColors.negative)
                             )
                         }
                     }
@@ -238,26 +235,69 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SnapshotStat("You'll Get", Formatters.formatCompactRs(totalReceive), KhataRed, Modifier.weight(1f))
+                    SnapshotStat("You'll Get", Formatters.formatCompactRs(totalReceive), MaterialTheme.khataColors.negative, Modifier.weight(1f))
                     Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
-                    SnapshotStat("You'll Give", Formatters.formatCompactRs(totalGive), KhataGreen, Modifier.weight(1f))
+                    SnapshotStat("You'll Give", Formatters.formatCompactRs(totalGive), MaterialTheme.khataColors.positive, Modifier.weight(1f))
                     Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.colorScheme.outline))
-                    SnapshotStat("Cash", Formatters.formatCompactRs(cashInHand), if (cashInHand >= 0) KhataGreen else KhataRed, Modifier.weight(1f))
+                    SnapshotStat("Cash", Formatters.formatCompactRs(cashInHand), if (cashInHand >= 0) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative, Modifier.weight(1f))
                 }
             }
         }
 
-        // KHATA Section Header + 3x2 Grid Card
+        // KHATA Section Header + See Dashboard button + 3x2 Grid Card
         item {
-            Text(
-                text = "KHATA",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = MaterialTheme.khataColors.textMuted,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier.padding(start = 4.dp)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "KHATA",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.khataColors.textMuted,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.khataColors.brandTint,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onNavigate(Screen.Reports) }
+                        .testTag("home_see_dashboard_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Analytics,
+                            contentDescription = null,
+                            tint = MaterialTheme.khataColors.brandAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "See Dashboard",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.khataColors.brandAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.khataColors.brandAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
                 modifier = Modifier
@@ -362,40 +402,10 @@ fun HomeScreen(
                         else -> "$ownAccountsCount saved accounts"
                     },
                     icon = Icons.Filled.AccountBalance,
-                    brush = Brush.linearGradient(listOf(Color(0xFF0E9F6E), Color(0xFF057A55))),
+                    brush = KhataHorizontalBrush,
                     onClick = onOpenMyPaymentAccounts,
                     modifier = Modifier.weight(1f),
                     tag = "tool_my_payment_accounts"
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolRow(
-                    title = "Reports & PDF",
-                    subtitle = "Sales ${Formatters.formatCompactRs(monthSales)} · Exp ${Formatters.formatCompactRs(monthExpense)}",
-                    icon = Icons.Filled.Analytics,
-                    iconTint = BrandOrange,
-                    onClick = { onNavigate(Screen.Reports) },
-                    modifier = Modifier.weight(1f),
-                    tag = "tool_reports"
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CompactToolRow(
-                    title = "Manage Businesses",
-                    subtitle = "Switch, add or edit offline books",
-                    icon = Icons.Filled.Storefront,
-                    iconTint = KhataGreen,
-                    onClick = onOpenBusinessSwitcher,
-                    modifier = Modifier.weight(1f),
-                    tag = "tool_manage_business"
                 )
             }
         }
@@ -418,7 +428,7 @@ fun HomeScreen(
                         if (pendingParties.isNotEmpty()) {
                             Text(
                                 "Pending Collections (${pendingParties.size})",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold)
                             )
                             pendingParties.take(4).forEach {
                                 Row(
@@ -426,7 +436,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(it.party.name, style = MaterialTheme.typography.bodyMedium)
-                                    Text(Formatters.formatRs(it.ledgerNet), color = KhataRed, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(Formatters.formatRs(it.ledgerNet), color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -434,7 +444,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 "Low Stock Items (${lowStockItems.size})",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataAmber, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.warning, fontWeight = FontWeight.Bold)
                             )
                             lowStockItems.take(4).forEach {
                                 Row(
@@ -442,7 +452,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(it.name, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${Formatters.formatQty(it.quantity)} left", color = KhataAmber, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                    Text("${Formatters.formatQty(it.quantity)} left", color = MaterialTheme.khataColors.warning, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -471,7 +481,11 @@ private fun KhataGridTile(
             .clickable(onClick = onClick)
             .testTag(tag),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.khataColors.peachSoft
+        color = MaterialTheme.khataColors.brandTint,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.khataColors.brandAccent.copy(alpha = if (MaterialTheme.khataColors.isDark) 0.24f else 0.14f)
+        )
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -481,7 +495,7 @@ private fun KhataGridTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = BrandOrange,
+                tint = MaterialTheme.khataColors.brandAccent,
                 modifier = Modifier.size(30.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -590,55 +604,6 @@ private fun ToolGradientCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun CompactToolRow(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tag: String
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(2.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(alpha = 0.04f))
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(iconTint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(imageVector = icon, contentDescription = title, tint = iconTint, modifier = Modifier.size(22.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.khataColors.textMuted
-            )
         }
     }
 }

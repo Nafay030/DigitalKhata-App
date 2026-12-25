@@ -65,9 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.PaymentAccountEntity
-import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 
 data class PaymentAccountDraft(
@@ -138,7 +136,10 @@ fun PaymentAccountFormDialog(
                         onSave(bankName.trim(), holderName.trim(), accountNumber.trim())
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.khataColors.brandFill,
+                    contentColor = Color.White
+                ),
                 modifier = Modifier.testTag("save_payment_account_button")
             ) {
                 Text(confirmLabel, fontWeight = FontWeight.Bold)
@@ -266,7 +267,7 @@ fun ManagePaymentAccountsSheet(
                                         Icon(
                                             Icons.Filled.AccountBalance,
                                             contentDescription = null,
-                                            tint = KhataGreen,
+                                            tint = MaterialTheme.khataColors.positive,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -296,7 +297,7 @@ fun ManagePaymentAccountsSheet(
                                             Icon(
                                                 Icons.Filled.Edit,
                                                 contentDescription = "Edit account",
-                                                tint = BrandOrange,
+                                                tint = MaterialTheme.khataColors.brandAccent,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -307,7 +308,7 @@ fun ManagePaymentAccountsSheet(
                                             Icon(
                                                 Icons.Filled.DeleteOutline,
                                                 contentDescription = "Delete account",
-                                                tint = KhataRed,
+                                                tint = MaterialTheme.khataColors.negative,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -338,7 +339,7 @@ fun ManagePaymentAccountsSheet(
                                             copyToClipboard(context, "Account Number", acct.accountNumber)
                                             onCopied("Account number copied")
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = KhataGreen),
+                                        colors = ButtonDefaults.buttonColors(containerColor = KhataGreen, contentColor = Color.White),
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier
@@ -362,16 +363,16 @@ fun ManagePaymentAccountsSheet(
 
             OutlinedButton(
                 onClick = { showAddDialog = true },
-                border = BorderStroke(1.dp, BrandOrange),
+                border = BorderStroke(1.dp, MaterialTheme.khataColors.brandAccent),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("add_payment_account_button")
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Add Payment Account", color = BrandOrange, fontWeight = FontWeight.Bold)
+                Text("Add Payment Account", color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -434,10 +435,10 @@ fun SelectedReceivingAccountRow(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (hasSelection) MaterialTheme.khataColors.peachTint.copy(alpha = 0.55f) else MaterialTheme.khataColors.chipBg,
+        color = if (hasSelection) MaterialTheme.khataColors.brandTint.copy(alpha = 0.55f) else MaterialTheme.khataColors.chipBg,
         border = BorderStroke(
             1.dp,
-            if (hasSelection) BrandOrange.copy(alpha = 0.55f) else MaterialTheme.khataColors.chipBorder
+            if (hasSelection) MaterialTheme.khataColors.brandAccent.copy(alpha = 0.65f) else MaterialTheme.khataColors.chipBorder
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -454,7 +455,7 @@ fun SelectedReceivingAccountRow(
             Icon(
                 imageVector = Icons.Filled.AccountBalance,
                 contentDescription = "Payment account",
-                tint = if (hasSelection) BrandOrange else MaterialTheme.khataColors.textMuted,
+                tint = if (hasSelection) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.textMuted,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -477,7 +478,7 @@ fun SelectedReceivingAccountRow(
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowDown,
                 contentDescription = "Change account",
-                tint = BrandOrange
+                tint = MaterialTheme.khataColors.brandAccent
             )
         }
     }
@@ -550,8 +551,8 @@ fun SelectReceivingAccountSheet(
                     val noneSelected = selectedAccountId == null
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (noneSelected) MaterialTheme.khataColors.peachTint else MaterialTheme.khataColors.subtle,
-                        border = BorderStroke(1.dp, if (noneSelected) BrandOrange else MaterialTheme.khataColors.divider),
+                        color = if (noneSelected) MaterialTheme.khataColors.brandTint else MaterialTheme.khataColors.subtle,
+                        border = BorderStroke(1.dp, if (noneSelected) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.divider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -571,7 +572,7 @@ fun SelectReceivingAccountSheet(
                             Icon(
                                 imageVector = Icons.Filled.Block,
                                 contentDescription = "No account",
-                                tint = if (noneSelected) BrandOrange else MaterialTheme.khataColors.textMuted,
+                                tint = if (noneSelected) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.textMuted,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -588,7 +589,7 @@ fun SelectReceivingAccountSheet(
                                 )
                             }
                             if (noneSelected) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = BrandOrange)
+                                Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = MaterialTheme.khataColors.brandAccent)
                             }
                         }
                     }
@@ -598,8 +599,8 @@ fun SelectReceivingAccountSheet(
                     val isSelected = selectedAccountId == acct.id
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) MaterialTheme.khataColors.peachTint else MaterialTheme.khataColors.subtle,
-                        border = BorderStroke(1.dp, if (isSelected) BrandOrange else MaterialTheme.khataColors.divider),
+                        color = if (isSelected) MaterialTheme.khataColors.brandTint else MaterialTheme.khataColors.subtle,
+                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.divider),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -619,7 +620,7 @@ fun SelectReceivingAccountSheet(
                             Icon(
                                 Icons.Filled.AccountBalance,
                                 contentDescription = null,
-                                tint = if (isSelected) BrandOrange else KhataGreen,
+                                tint = if (isSelected) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.positive,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -646,7 +647,7 @@ fun SelectReceivingAccountSheet(
                                 Icon(
                                     Icons.Filled.CheckCircle,
                                     contentDescription = "Selected",
-                                    tint = BrandOrange
+                                    tint = MaterialTheme.khataColors.brandAccent
                                 )
                             }
                         }
@@ -656,16 +657,16 @@ fun SelectReceivingAccountSheet(
 
             OutlinedButton(
                 onClick = { showAddDialog = true },
-                border = BorderStroke(1.dp, BrandOrange),
+                border = BorderStroke(1.dp, MaterialTheme.khataColors.brandAccent),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("add_own_payment_account_button")
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Add My Account", color = BrandOrange, fontWeight = FontWeight.Bold)
+                Text("Add My Account", color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -101,7 +104,6 @@ import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.StaffBookScreen
 import com.example.ui.screens.StockBookScreen
 import com.example.ui.screens.StockDetailScreen
-import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.DigitalKhataTheme
 import com.example.ui.theme.KhataGreenBright
 import com.example.ui.theme.khataColors
@@ -214,10 +216,16 @@ fun DigitalKhataApp(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.22f)),
+                                    .background(Color.White)
+                                    .padding(4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Storefront, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_app_icon_fg),
+                                    contentDescription = "Digital Khata logo",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
@@ -291,7 +299,7 @@ fun DigitalKhataApp(
                     Icon(
                         imageVector = if (isDarkMode) Icons.Filled.DarkMode else Icons.Filled.LightMode,
                         contentDescription = "Dark mode",
-                        tint = if (isDarkMode) BrandOrange else MaterialTheme.khataColors.textSecondary
+                        tint = if (isDarkMode) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.textSecondary
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -305,7 +313,7 @@ fun DigitalKhataApp(
                         onCheckedChange = { viewModel.toggleDarkMode() },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = BrandOrange
+                            checkedTrackColor = MaterialTheme.khataColors.brandFill
                         )
                     )
                 }
@@ -561,7 +569,9 @@ fun DigitalKhataApp(
                             salaryPayments = salaryPayments,
                             onBack = viewModel::popBack,
                             onAddStaff = viewModel::addStaff,
+                            onUpdateStaff = viewModel::updateStaff,
                             onMarkAttendance = viewModel::markAttendance,
+                            onClearAttendance = viewModel::clearAttendance,
                             onPaySalary = viewModel::paySalary,
                             onDeleteStaff = viewModel::deleteStaff
                         )
@@ -586,7 +596,8 @@ fun DigitalKhataApp(
                             items = recycleItems,
                             onBack = viewModel::popBack,
                             onRestore = viewModel::restoreRecycleItem,
-                            onDeleteForever = viewModel::deleteRecycleItemForever
+                            onDeleteForever = viewModel::deleteRecycleItemForever,
+                            onEmptyBin = viewModel::emptyRecycleBin
                         )
                         is Screen.Reports -> ReportsScreen(
                             activeBusiness = activeBusiness,
@@ -594,7 +605,9 @@ fun DigitalKhataApp(
                             cashEntries = cashEntries,
                             stockItems = stockItems,
                             bills = bills,
+                            paidBillIds = paidBillIds,
                             staffList = staffList,
+                            allAttendance = allAttendance,
                             expenses = expenses,
                             onBack = viewModel::popBack
                         )
@@ -616,7 +629,7 @@ fun DigitalKhataApp(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) MaterialTheme.khataColors.peachTint else Color.Transparent)
+                                .background(if (active) MaterialTheme.khataColors.brandTint else Color.Transparent)
                                 .clickable {
                                     viewModel.switchBusiness(biz.id)
                                     showBusinessSwitcher = false
@@ -624,7 +637,7 @@ fun DigitalKhataApp(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Storefront, contentDescription = null, tint = BrandOrange)
+                            Icon(Icons.Filled.Storefront, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent)
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(biz.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
@@ -647,9 +660,9 @@ fun DigitalKhataApp(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = BrandOrange)
+                        Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent)
                         Spacer(Modifier.width(10.dp))
-                        Text("Create New Business", color = BrandOrange, fontWeight = FontWeight.Bold)
+                        Text("Create New Business", color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -706,9 +719,9 @@ private fun DrawerNavRow(
         selected = selected,
         onClick = onClick,
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.khataColors.peachTint,
-            selectedIconColor = BrandOrange,
-            selectedTextColor = BrandOrange
+            selectedContainerColor = MaterialTheme.khataColors.brandTint,
+            selectedIconColor = MaterialTheme.khataColors.brandAccent,
+            selectedTextColor = MaterialTheme.khataColors.brandAccent
         ),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
     )

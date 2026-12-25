@@ -92,9 +92,6 @@ import com.example.data.StockItemEntity
 import com.example.ui.components.InitialAvatar
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataHorizontalBrush
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.BrandOrangeDeep
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import java.io.File
@@ -189,7 +186,6 @@ fun AddItemScreen(
             } ?: "0"
         )
     }
-    var barcode by remember { mutableStateOf(existingItem?.barcode ?: "") }
     var purchasePrice by remember {
         mutableStateOf(
             existingItem?.let {
@@ -243,9 +239,9 @@ fun AddItemScreen(
 
     val fieldShape = RoundedCornerShape(14.dp)
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = BrandOrange,
+        focusedBorderColor = MaterialTheme.khataColors.brandAccent,
         unfocusedBorderColor = MaterialTheme.khataColors.divider,
-        focusedLabelColor = BrandOrange,
+        focusedLabelColor = MaterialTheme.khataColors.brandAccent,
         unfocusedLabelColor = MaterialTheme.khataColors.textSecondary,
         focusedContainerColor = MaterialTheme.colorScheme.surface,
         unfocusedContainerColor = MaterialTheme.colorScheme.surface
@@ -320,7 +316,7 @@ fun AddItemScreen(
                                         Icon(
                                             imageVector = Icons.Filled.KeyboardArrowDown,
                                             contentDescription = "Choose category",
-                                            tint = KhataRed
+                                            tint = MaterialTheme.khataColors.negative
                                         )
                                     },
                                     singleLine = true,
@@ -363,7 +359,7 @@ fun AddItemScreen(
                                         Icon(
                                             imageVector = Icons.Filled.KeyboardArrowDown,
                                             contentDescription = "Select unit",
-                                            tint = BrandOrange
+                                            tint = MaterialTheme.khataColors.brandAccent
                                         )
                                     },
                                     singleLine = true,
@@ -380,49 +376,38 @@ fun AddItemScreen(
                                 )
                             }
 
-                            // Sale Price
-                            OutlinedTextField(
-                                value = salePrice,
-                                onValueChange = { salePrice = it.filter { c -> c.isDigit() || c == '.' } },
-                                label = { Text("Sale Price") },
-                                placeholder = { Text("0", color = MaterialTheme.khataColors.textMuted) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                shape = fieldShape,
-                                colors = fieldColors,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_item_sale_price_input")
-                            )
-
-                            // Barcode
-                            OutlinedTextField(
-                                value = barcode,
-                                onValueChange = { barcode = it },
-                                label = { Text("Barcode") },
-                                placeholder = { Text("Barcode", color = MaterialTheme.khataColors.textMuted) },
-                                singleLine = true,
-                                shape = fieldShape,
-                                colors = fieldColors,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_item_barcode_input")
-                            )
-
-                            // Purchase Price
-                            OutlinedTextField(
-                                value = purchasePrice,
-                                onValueChange = { purchasePrice = it.filter { c -> c.isDigit() || c == '.' } },
-                                label = { Text("Purchase Price") },
-                                placeholder = { Text("0", color = MaterialTheme.khataColors.textMuted) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                shape = fieldShape,
-                                colors = fieldColors,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_item_purchase_price_input")
-                            )
+                            // Sale Price & Purchase Price side by side
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = salePrice,
+                                    onValueChange = { salePrice = it.filter { c -> c.isDigit() || c == '.' } },
+                                    label = { Text("Sale Price") },
+                                    placeholder = { Text("0", color = MaterialTheme.khataColors.textMuted) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = fieldShape,
+                                    colors = fieldColors,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("add_item_sale_price_input")
+                                )
+                                OutlinedTextField(
+                                    value = purchasePrice,
+                                    onValueChange = { purchasePrice = it.filter { c -> c.isDigit() || c == '.' } },
+                                    label = { Text("Purchase Price") },
+                                    placeholder = { Text("0", color = MaterialTheme.khataColors.textMuted) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    shape = fieldShape,
+                                    colors = fieldColors,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("add_item_purchase_price_input")
+                                )
+                            }
 
                             // Low Stock Limit & Opening Stock side by side cleanly
                             Row(
@@ -449,7 +434,7 @@ fun AddItemScreen(
                                     label = { Text(if (existingItem == null) "Opening Stock" else "Stock Qty") },
                                     placeholder = {
                                         Text(
-                                            if (isComposite) "From ingredients" else "0",
+                                            if (isComposite) "From items" else "0",
                                             color = MaterialTheme.khataColors.textMuted
                                         )
                                     },
@@ -506,13 +491,13 @@ fun AddItemScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(MaterialTheme.khataColors.peachTint),
+                                        .background(MaterialTheme.khataColors.brandTint),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Inventory2,
                                         contentDescription = "Add item photo",
-                                        tint = BrandOrange,
+                                        tint = MaterialTheme.khataColors.brandAccent,
                                         modifier = Modifier.size(34.dp)
                                     )
                                 }
@@ -524,7 +509,7 @@ fun AddItemScreen(
                                 .size(28.dp)
                                 .shadow(2.dp, CircleShape)
                                 .clip(CircleShape)
-                                .background(BrandOrange)
+                                .background(MaterialTheme.khataColors.brandFill)
                                 .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -539,7 +524,7 @@ fun AddItemScreen(
                 }
             }
 
-            // Made of Other Items (Recipe / Composite Item) Card
+            // Assembled Item Card
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -561,25 +546,25 @@ fun AddItemScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.khataColors.peachTint),
+                                    .background(MaterialTheme.khataColors.brandTint),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Layers,
-                                    contentDescription = "Recipe ingredients",
-                                    tint = BrandOrange,
+                                    contentDescription = "Items in assembled item",
+                                    tint = MaterialTheme.khataColors.brandAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Made of Other Items",
+                                    text = "Assembled Item",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Auto-deduct ingredients when sold",
+                                    text = "Auto-deducts included items when sold",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.khataColors.textSecondary
                                 )
@@ -589,7 +574,7 @@ fun AddItemScreen(
                                 onCheckedChange = { isComposite = it },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = BrandOrange
+                                    checkedTrackColor = MaterialTheme.khataColors.brandFill
                                 ),
                                 modifier = Modifier.testTag("composite_item_switch")
                             )
@@ -645,8 +630,8 @@ fun AddItemScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Filled.Edit,
-                                                    contentDescription = "Edit ingredient quantity",
-                                                    tint = BrandOrange,
+                                                    contentDescription = "Edit item quantity",
+                                                    tint = MaterialTheme.khataColors.brandAccent,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -658,8 +643,8 @@ fun AddItemScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Filled.Close,
-                                                    contentDescription = "Remove ingredient",
-                                                    tint = KhataRed,
+                                                    contentDescription = "Remove item",
+                                                    tint = MaterialTheme.khataColors.negative,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -684,14 +669,14 @@ fun AddItemScreen(
                                         },
                                         modifier = Modifier.testTag("use_ingredient_cost_button")
                                     ) {
-                                        Text("Use as Cost", color = BrandOrange, fontWeight = FontWeight.Bold)
+                                        Text("Use as Cost", color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
 
                             OutlinedButton(
                                 onClick = { showAddIngredientDialog = true },
-                                border = BorderStroke(1.dp, BrandOrange),
+                                border = BorderStroke(1.dp, MaterialTheme.khataColors.brandAccent),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -700,12 +685,12 @@ fun AddItemScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Add,
-                                    contentDescription = "Add ingredient",
-                                    tint = BrandOrange,
+                                    contentDescription = "Add item",
+                                    tint = MaterialTheme.khataColors.brandAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Ingredient", color = BrandOrange, fontWeight = FontWeight.Bold)
+                                Text("Add Item", color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -728,7 +713,7 @@ fun AddItemScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .shadow(4.dp, RoundedCornerShape(26.dp), ambientColor = BrandOrange.copy(alpha = 0.28f))
+                        .shadow(4.dp, RoundedCornerShape(26.dp), ambientColor = MaterialTheme.khataColors.brandFill.copy(alpha = 0.28f))
                         .clip(RoundedCornerShape(26.dp))
                         .background(KhataHorizontalBrush)
                         .clickable {
@@ -740,7 +725,7 @@ fun AddItemScreen(
                                     category.trim(),
                                     unit.ifBlank { "Pieces (pcs)" },
                                     salePrice.toDoubleOrNull() ?: 0.0,
-                                    barcode.trim(),
+                                    existingItem?.barcode ?: "",
                                     purchasePrice.toDoubleOrNull() ?: 0.0,
                                     lowStockLimit.toDoubleOrNull() ?: 5.0,
                                     if (isComposite) 0.0 else (openingQty.toDoubleOrNull() ?: 0.0),
@@ -814,7 +799,7 @@ fun AddItemScreen(
             onDismissRequest = { showAddIngredientDialog = false },
             title = {
                 Text(
-                    text = if (pickedItem == null) "Select Ingredient" else "Qty for ${pickedItem?.name}",
+                    text = if (pickedItem == null) "Select Item" else "Qty for ${pickedItem?.name}",
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -832,7 +817,7 @@ fun AddItemScreen(
                         )
                         if (filteredChoices.isEmpty()) {
                             Text(
-                                text = if (availableItems.isEmpty()) "No other stock items available. Add raw items first." else "No matching items.",
+                                text = if (availableItems.isEmpty()) "No other stock items available. Add base items first." else "No matching items.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.khataColors.textMuted,
                                 modifier = Modifier.padding(vertical = 12.dp)
@@ -879,7 +864,7 @@ fun AddItemScreen(
                                                 Text(
                                                     Formatters.formatRs(candidate.purchasePrice),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = BrandOrange
+                                                    color = MaterialTheme.khataColors.brandAccent
                                                 )
                                             }
                                         }
@@ -924,7 +909,7 @@ fun AddItemScreen(
                                 showAddIngredientDialog = false
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White),
                         modifier = Modifier.testTag("confirm_add_ingredient_button")
                     ) {
                         Text("Add", fontWeight = FontWeight.Bold)
@@ -957,7 +942,7 @@ fun AddItemScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "${ingItem?.name ?: "Ingredient"} (${ingItem?.unit.orEmpty()})",
+                            text = "${ingItem?.name ?: "Item"} (${ingItem?.unit.orEmpty()})",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                         OutlinedTextField(
@@ -987,7 +972,7 @@ fun AddItemScreen(
                                 editingIngredientIndex = null
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White)
                     ) {
                         Text("Save", fontWeight = FontWeight.Bold)
                     }
@@ -1053,10 +1038,10 @@ fun SelectUnitBottomSheet(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = if (isEditMode) MaterialTheme.khataColors.peachTint else Color.Transparent,
+                        color = if (isEditMode) MaterialTheme.khataColors.brandTint else Color.Transparent,
                         border = BorderStroke(
                             1.dp,
-                            if (isEditMode) BrandOrange else MaterialTheme.khataColors.divider
+                            if (isEditMode) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.divider
                         ),
                         modifier = Modifier
                             .height(44.dp)
@@ -1071,14 +1056,14 @@ fun SelectUnitBottomSheet(
                             Icon(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = if (isEditMode) "Done editing units" else "Edit units",
-                                tint = BrandOrange,
+                                tint = MaterialTheme.khataColors.brandAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (isEditMode) "Done" else "Edit",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = BrandOrange,
+                                    color = MaterialTheme.khataColors.brandAccent,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -1137,13 +1122,13 @@ fun SelectUnitBottomSheet(
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = when {
-                            isEditMode -> MaterialTheme.khataColors.peachTint.copy(alpha = 0.5f)
-                            isSelected -> MaterialTheme.khataColors.peachTint
+                            isEditMode -> MaterialTheme.khataColors.brandTint.copy(alpha = 0.5f)
+                            isSelected -> MaterialTheme.khataColors.brandTint
                             else -> MaterialTheme.khataColors.chipBg
                         },
                         border = BorderStroke(
                             width = if (isSelected || isEditMode) 1.5.dp else 1.dp,
-                            color = if (isSelected || isEditMode) BrandOrange.copy(alpha = if (isEditMode) 0.7f else 1f) else MaterialTheme.khataColors.chipBorder
+                            color = if (isSelected || isEditMode) MaterialTheme.khataColors.brandAccent.copy(alpha = if (isEditMode) 0.7f else 1f) else MaterialTheme.khataColors.chipBorder
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1169,7 +1154,7 @@ fun SelectUnitBottomSheet(
                                     fontSize = 11.5.sp,
                                     fontWeight = if (isSelected || isEditMode) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) {
-                                        if (MaterialTheme.khataColors.isDark) BrandOrange else BrandOrangeDeep
+                                        MaterialTheme.khataColors.brandAccentDeep
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     }
@@ -1184,7 +1169,7 @@ fun SelectUnitBottomSheet(
                                 Icon(
                                     imageVector = Icons.Filled.Edit,
                                     contentDescription = "Edit $unitLabel",
-                                    tint = BrandOrange,
+                                    tint = MaterialTheme.khataColors.brandAccent,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -1245,7 +1230,7 @@ fun SelectUnitBottomSheet(
                             editingUnit = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White),
                     modifier = Modifier.testTag("save_edited_unit_button")
                 ) {
                     Text("Save", fontWeight = FontWeight.Bold)
@@ -1260,7 +1245,7 @@ fun SelectUnitBottomSheet(
                         },
                         modifier = Modifier.testTag("delete_unit_button")
                     ) {
-                        Text("Delete", color = KhataRed, fontWeight = FontWeight.SemiBold)
+                        Text("Delete", color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(onClick = { editingUnit = null }) {
                         Text("Cancel")
@@ -1316,7 +1301,7 @@ fun SelectUnitBottomSheet(
                             showNewUnitDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White)
                 ) {
                     Text("Add Unit", fontWeight = FontWeight.Bold)
                 }

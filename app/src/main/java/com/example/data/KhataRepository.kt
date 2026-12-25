@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.util.Formatters
 import kotlinx.coroutines.flow.Flow
 
 class KhataRepository(private val db: AppDatabase) {
@@ -148,6 +149,67 @@ class KhataRepository(private val db: AppDatabase) {
         }
     }
 
+    private suspend fun findLinkedTransactionForBill(
+        bill: BillEntity,
+        includeDeleted: Boolean
+    ): PartyTransactionEntity? {
+        if (bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST) return null
+        if (bill.paymentMode == BillPaymentMode.CASH_IN) return null
+        bill.partyTransactionId?.let { txId ->
+            val direct = partyDao.getTransactionByIdOnce(txId)
+            if (direct != null && (includeDeleted || !direct.isDeleted)) return direct
+        }
+        val partyId = bill.partyId ?: return null
+        val candidates = if (includeDeleted) {
+            partyDao.getTransactionsForPartyAllOnce(partyId)
+        } else {
+            partyDao.getTransactionsForPartyOnce(partyId)
+        }
+        val expectedType = if (bill.paymentMode == BillPaymentMode.PURCHASE) PartyTxType.GOT else PartyTxType.GAVE
+        val typed = candidates.filter { it.type == expectedType }
+        val billNumRegex = Regex("^Bill\\s*#${bill.billNumber}\\b", RegexOption.IGNORE_CASE)
+        return typed.firstOrNull {
+            it.timestamp == bill.timestamp && kotlin.math.abs(it.amount - bill.grandTotal) < 0.01
+        } ?: typed.firstOrNull {
+            billNumRegex.containsMatchIn(it.note.trim())
+        } ?: typed.firstOrNull {
+            kotlin.math.abs(it.amount - bill.grandTotal) < 0.01 &&
+                kotlin.math.abs(it.timestamp - bill.timestamp) <= 60_000L
+        } ?: typed.firstOrNull {
+            it.timestamp == bill.timestamp
+        }
+    }
+
+    private suspend fun findLinkedBillForTransaction(
+        tx: PartyTransactionEntity,
+        includeDeleted: Boolean
+    ): BillEntity? {
+        billDao.getBillByPartyTransactionIdOnce(tx.id)?.let { direct ->
+            if (direct.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                (includeDeleted || !direct.isDeleted)
+            ) return direct
+        }
+        val candidates = (if (includeDeleted) {
+            billDao.getBillsForPartyAllOnce(tx.businessId, tx.partyId)
+        } else {
+            billDao.getBillsForPartyOnce(tx.businessId, tx.partyId)
+        }).filter {
+            it.paymentMode != BillPaymentMode.PAYMENT_REQUEST &&
+                it.paymentMode != BillPaymentMode.CASH_IN &&
+                (tx.type == PartyTxType.GOT && it.paymentMode == BillPaymentMode.PURCHASE ||
+                    tx.type == PartyTxType.GAVE && it.paymentMode != BillPaymentMode.PURCHASE)
+        }
+        return candidates.firstOrNull {
+            it.timestamp == tx.timestamp && kotlin.math.abs(it.grandTotal - tx.amount) < 0.01
+        } ?: candidates.firstOrNull {
+            val billNumRegex = Regex("^Bill\\s*#${it.billNumber}\\b", RegexOption.IGNORE_CASE)
+            billNumRegex.containsMatchIn(tx.note.trim())
+        } ?: candidates.firstOrNull {
+            kotlin.math.abs(it.grandTotal - tx.amount) < 0.01 &&
+                kotlin.math.abs(it.timestamp - tx.timestamp) <= 60_000L
+        }
+    }
+
     suspend fun addPartyTransaction(tx: PartyTransactionEntity): Long {
         val id = partyDao.insertTransaction(tx)
         partyDao.touch(tx.partyId, tx.timestamp)
@@ -159,22 +221,73 @@ class KhataRepository(private val db: AppDatabase) {
         partyDao.updateTransaction(tx)
         partyDao.touch(tx.partyId)
         syncCashEntryForPartyTransaction(tx, tx.id)
+        val linkedBill = findLinkedBillForTransaction(tx, includeDeleted = false)
+        if (linkedBill != null) {
+            val amountChanged = kotlin.math.abs(linkedBill.grandTotal - tx.amount) > 0.01
+            val factor = 1.0 + linkedBill.taxPercent / 100.0 - linkedBill.discountPercent / 100.0
+            val newSubtotal = if (amountChanged) {
+                if (factor > 0.0001) tx.amount / factor else tx.amount
+            } else {
+                linkedBill.subtotal
+            }
+            billDao.updateBill(
+                linkedBill.copy(
+                    partyId = tx.partyId,
+                    partyTransactionId = tx.id,
+                    subtotal = newSubtotal,
+                    grandTotal = if (amountChanged) tx.amount else linkedBill.grandTotal,
+                    timestamp = tx.timestamp
+                )
+            )
+            if (amountChanged) {
+                val items = billDao.getItemsForBillOnce(linkedBill.id)
+                if (items.size == 1) {
+                    val only = items.first()
+                    val newRate = if (only.quantity > 0.0) newSubtotal / only.quantity else newSubtotal
+                    billDao.deleteItemsForBill(linkedBill.id)
+                    billDao.insertBillItems(listOf(only.copy(id = 0, unitPrice = newRate, total = newSubtotal)))
+                }
+            }
+        }
     }
 
     suspend fun softDeletePartyTransaction(id: Long) {
         val now = System.currentTimeMillis()
+        val tx = partyDao.getTransactionByIdOnce(id)
         partyDao.softDeleteTransaction(id, now)
         cashDao.softDeleteByPartyTransactionId(id, now)
+        if (tx != null) {
+            val linkedBill = findLinkedBillForTransaction(tx, includeDeleted = false)
+            if (linkedBill != null) {
+                if (linkedBill.partyTransactionId == null) {
+                    billDao.setPartyTransactionId(linkedBill.id, tx.id)
+                }
+                billDao.softDelete(linkedBill.id, now)
+            }
+        }
     }
 
     suspend fun restorePartyTransaction(id: Long) {
+        val tx = partyDao.getTransactionByIdOnce(id)
         partyDao.restoreTransaction(id)
         cashDao.restoreByPartyTransactionId(id)
+        if (tx != null) {
+            val linkedBill = findLinkedBillForTransaction(tx, includeDeleted = true)
+            if (linkedBill != null) {
+                billDao.restore(linkedBill.id)
+            }
+        }
     }
 
     suspend fun deletePartyTransactionForever(id: Long) {
+        val tx = partyDao.getTransactionByIdOnce(id)
+        val linkedBill = tx?.let { findLinkedBillForTransaction(it, includeDeleted = true) }
         partyDao.deleteTransactionForever(id)
         cashDao.deleteByPartyTransactionId(id)
+        if (linkedBill != null) {
+            billDao.deleteItemsForBill(linkedBill.id)
+            billDao.deleteForever(linkedBill.id)
+        }
     }
 
     // Cash Book
@@ -380,6 +493,19 @@ class KhataRepository(private val db: AppDatabase) {
         paymentAccount: PaymentAccountEntity? = null,
         timestamp: Long = System.currentTimeMillis()
     ): Long? {
+        val ledgerNote = note.trim()
+        val txId = partyDao.insertTransaction(
+            PartyTransactionEntity(
+                businessId = businessId,
+                partyId = partyId,
+                amount = totalAmount,
+                type = PartyTxType.GAVE,
+                note = ledgerNote,
+                timestamp = timestamp
+            )
+        )
+        partyDao.touch(partyId, timestamp)
+
         val createdBill = if (createBill && billItems.isNotEmpty() && totalAmount > 0.0) {
             val nextNum = billDao.getMaxRegularBillNumber(businessId) + 1
             val id = billDao.insertBill(
@@ -387,6 +513,7 @@ class KhataRepository(private val db: AppDatabase) {
                     businessId = businessId,
                     billNumber = nextNum,
                     partyId = partyId,
+                    partyTransactionId = txId,
                     customerName = customerName.trim(),
                     subtotal = totalAmount,
                     taxPercent = 0.0,
@@ -405,20 +532,6 @@ class KhataRepository(private val db: AppDatabase) {
             billDao.insertBillItems(billItems.map { it.copy(id = 0, billId = id) })
             id to nextNum
         } else null
-
-        val ledgerNote = note.trim()
-
-        partyDao.insertTransaction(
-            PartyTransactionEntity(
-                businessId = businessId,
-                partyId = partyId,
-                amount = totalAmount,
-                type = PartyTxType.GAVE,
-                note = ledgerNote,
-                timestamp = timestamp
-            )
-        )
-        partyDao.touch(partyId, timestamp)
 
         if (deductFromStock) {
             val moveNote = "Sold via You Gave"
@@ -455,6 +568,18 @@ class KhataRepository(private val db: AppDatabase) {
         createBill: Boolean,
         timestamp: Long = System.currentTimeMillis()
     ): Long? {
+        val txId = partyDao.insertTransaction(
+            PartyTransactionEntity(
+                businessId = businessId,
+                partyId = partyId,
+                amount = totalAmount,
+                type = PartyTxType.GOT,
+                note = note.trim(),
+                timestamp = timestamp
+            )
+        )
+        partyDao.touch(partyId, timestamp)
+
         val createdBillId = if (createBill && billItems.isNotEmpty() && totalAmount > 0.0) {
             val nextNum = billDao.getMaxRegularBillNumber(businessId) + 1
             val id = billDao.insertBill(
@@ -462,6 +587,7 @@ class KhataRepository(private val db: AppDatabase) {
                     businessId = businessId,
                     billNumber = nextNum,
                     partyId = partyId,
+                    partyTransactionId = txId,
                     customerName = supplierName.trim(),
                     subtotal = totalAmount,
                     taxPercent = 0.0,
@@ -477,18 +603,6 @@ class KhataRepository(private val db: AppDatabase) {
             billDao.insertBillItems(billItems.map { it.copy(id = 0, billId = id) })
             id
         } else null
-
-        partyDao.insertTransaction(
-            PartyTransactionEntity(
-                businessId = businessId,
-                partyId = partyId,
-                amount = totalAmount,
-                type = PartyTxType.GOT,
-                note = note.trim(),
-                timestamp = timestamp
-            )
-        )
-        partyDao.touch(partyId, timestamp)
 
         if (addToStock) {
             val moveNote = "Bought from ${supplierName.trim().ifBlank { "Supplier" }}"
@@ -564,14 +678,15 @@ class KhataRepository(private val db: AppDatabase) {
 
         var remainingPaid = totalPaid
         val usedBillIds = mutableSetOf<Long>()
-        val unpaidItemsRaw = mutableListOf<Triple<String, Double, Double>>() // desc, qty, rate
+        data class RawTotalRow(val dateLabel: String, val desc: String, val qty: Double, val price: Double)
+        val unpaidItemsRaw = mutableListOf<RawTotalRow>()
         val legacyBillNumRegex = Regex("^Bill\\s*#(\\d+)", RegexOption.IGNORE_CASE)
 
         for (tx in chargeTxs) {
             if (remainingPaid >= tx.amount - 0.01) {
                 remainingPaid = (remainingPaid - tx.amount).coerceAtLeast(0.0)
                 val paidBill = targetBills.firstOrNull {
-                    it.id !in usedBillIds && it.timestamp == tx.timestamp
+                    it.id !in usedBillIds && (it.partyTransactionId == tx.id || it.timestamp == tx.timestamp)
                 }
                 if (paidBill != null) usedBillIds.add(paidBill.id)
                 continue
@@ -581,6 +696,8 @@ class KhataRepository(private val db: AppDatabase) {
             remainingPaid = 0.0
 
             val matchedBill = targetBills.firstOrNull {
+                it.id !in usedBillIds && it.partyTransactionId == tx.id
+            } ?: targetBills.firstOrNull {
                 it.id !in usedBillIds &&
                     it.timestamp == tx.timestamp &&
                     kotlin.math.abs(it.grandTotal - tx.amount) < 0.01
@@ -598,6 +715,7 @@ class KhataRepository(private val db: AppDatabase) {
                 .replace(legacyBillNumRegex, "")
                 .replace(Regex("^[·\\-\\s]+"), "")
                 .trim()
+            val dateLabel = Formatters.formatBillEntryDate(tx.timestamp)
 
             val fallbackDesc = if (isSupplier) "Goods / Purchase" else "Goods / Sale"
             if (matchedBill != null) {
@@ -605,43 +723,45 @@ class KhataRepository(private val db: AppDatabase) {
                 val bItems = billDao.getItemsForBillOnce(matchedBill.id)
                 if (bItems.isNotEmpty()) {
                     bItems.forEach { bi ->
-                        unpaidItemsRaw.add(Triple(bi.description.trim(), bi.quantity, bi.unitPrice))
+                        unpaidItemsRaw.add(RawTotalRow(dateLabel, bi.description.trim(), bi.quantity, bi.unitPrice))
                     }
                 } else {
                     val unpaidPart = (tx.amount - partialOnThisTx).coerceAtLeast(0.0)
                     if (unpaidPart > 0.0) {
-                        unpaidItemsRaw.add(Triple(cleanNote.ifBlank { fallbackDesc }, 1.0, unpaidPart))
+                        unpaidItemsRaw.add(RawTotalRow(dateLabel, cleanNote.ifBlank { fallbackDesc }, 1.0, unpaidPart))
                     }
                 }
             } else {
                 val unpaidPart = (tx.amount - partialOnThisTx).coerceAtLeast(0.0)
                 if (unpaidPart > 0.0) {
-                    unpaidItemsRaw.add(Triple(cleanNote.ifBlank { fallbackDesc }, 1.0, unpaidPart))
+                    unpaidItemsRaw.add(RawTotalRow(dateLabel, cleanNote.ifBlank { fallbackDesc }, 1.0, unpaidPart))
                 }
             }
         }
 
-        // Combine identical (description + unitPrice) rows cleanly
-        val grouped = LinkedHashMap<Pair<String, Double>, Triple<String, Double, Double>>()
-        unpaidItemsRaw.forEach { (desc, qty, price) ->
-            val roundedRate = kotlin.math.round(price * 100.0) / 100.0
-            val key = desc.lowercase() to roundedRate
+        // Combine identical (date + description + unitPrice) rows cleanly while keeping different days separate
+        val grouped = LinkedHashMap<Triple<String, String, Double>, RawTotalRow>()
+        unpaidItemsRaw.forEach { row ->
+            val roundedRate = kotlin.math.round(row.price * 100.0) / 100.0
+            val key = Triple(row.dateLabel, row.desc.lowercase(), roundedRate)
             val existing = grouped[key]
             if (existing == null) {
-                grouped[key] = Triple(desc, qty, price)
+                grouped[key] = row
             } else {
-                grouped[key] = Triple(existing.first, existing.second + qty, existing.third)
+                grouped[key] = existing.copy(qty = existing.qty + row.qty)
             }
         }
 
         val combinedItems = if (grouped.isNotEmpty()) {
-            grouped.values.map { (desc, qty, price) ->
+            grouped.values.map { row ->
+                val (_, baseDesc) = Formatters.splitBillItemDate(row.desc)
+                val displayDesc = if (row.dateLabel.isNotBlank()) "${row.dateLabel} · $baseDesc" else baseDesc
                 BillItemEntity(
                     billId = 0,
-                    description = desc,
-                    quantity = qty,
-                    unitPrice = price,
-                    total = qty * price
+                    description = displayDesc,
+                    quantity = row.qty,
+                    unitPrice = row.price,
+                    total = row.qty * row.price
                 )
             }
         } else {
@@ -768,11 +888,46 @@ class KhataRepository(private val db: AppDatabase) {
 
         val billId = if (existingBill == null) {
             val nextNum = billDao.getMaxRegularBillNumber(businessId) + 1
+            val linkedTxId = if (syncToCashOrParty && grandTotal > 0 && partyId != null) {
+                when (paymentMode) {
+                    BillPaymentMode.CREDIT -> {
+                        val txId = partyDao.insertTransaction(
+                            PartyTransactionEntity(
+                                businessId = businessId,
+                                partyId = partyId,
+                                amount = grandTotal,
+                                type = PartyTxType.GAVE,
+                                note = "Bill #$nextNum",
+                                timestamp = timestamp
+                            )
+                        )
+                        partyDao.touch(partyId, timestamp)
+                        txId
+                    }
+                    BillPaymentMode.PURCHASE -> {
+                        val txId = partyDao.insertTransaction(
+                            PartyTransactionEntity(
+                                businessId = businessId,
+                                partyId = partyId,
+                                amount = grandTotal,
+                                type = PartyTxType.GOT,
+                                note = "Bill #$nextNum",
+                                timestamp = timestamp
+                            )
+                        )
+                        partyDao.touch(partyId, timestamp)
+                        txId
+                    }
+                    else -> null
+                }
+            } else null
+
             val id = billDao.insertBill(
                 BillEntity(
                     businessId = businessId,
                     billNumber = nextNum,
                     partyId = partyId,
+                    partyTransactionId = linkedTxId,
                     customerName = customerName,
                     subtotal = subtotal,
                     taxPercent = taxPercent,
@@ -788,48 +943,36 @@ class KhataRepository(private val db: AppDatabase) {
                     timestamp = timestamp
                 )
             )
-            if (syncToCashOrParty && grandTotal > 0) {
-                if (paymentMode == BillPaymentMode.CASH_IN) {
-                    cashDao.insert(
-                        CashEntryEntity(
-                            businessId = businessId,
-                            amount = grandTotal,
-                            type = CashTxType.IN,
-                            note = "Bill #$nextNum${if (customerName.isNotBlank()) " - $customerName" else ""}",
-                            timestamp = timestamp
-                        )
+            if (syncToCashOrParty && grandTotal > 0 && paymentMode == BillPaymentMode.CASH_IN) {
+                cashDao.insert(
+                    CashEntryEntity(
+                        businessId = businessId,
+                        amount = grandTotal,
+                        type = CashTxType.IN,
+                        note = "Bill #$nextNum${if (customerName.isNotBlank()) " - $customerName" else ""}",
+                        timestamp = timestamp
                     )
-                } else if (partyId != null && paymentMode == BillPaymentMode.CREDIT) {
-                    partyDao.insertTransaction(
-                        PartyTransactionEntity(
-                            businessId = businessId,
-                            partyId = partyId,
-                            amount = grandTotal,
-                            type = PartyTxType.GAVE,
-                            note = "Bill #$nextNum",
-                            timestamp = timestamp
-                        )
-                    )
-                    partyDao.touch(partyId, timestamp)
-                } else if (partyId != null && paymentMode == BillPaymentMode.PURCHASE) {
-                    partyDao.insertTransaction(
-                        PartyTransactionEntity(
-                            businessId = businessId,
-                            partyId = partyId,
-                            amount = grandTotal,
-                            type = PartyTxType.GOT,
-                            note = "Bill #$nextNum",
-                            timestamp = timestamp
-                        )
-                    )
-                    partyDao.touch(partyId, timestamp)
-                }
+                )
             }
             id
         } else {
+            val linkedTx = findLinkedTransactionForBill(existingBill, includeDeleted = false)
+            if (linkedTx != null) {
+                val expectedType = if (paymentMode == BillPaymentMode.PURCHASE) PartyTxType.GOT else PartyTxType.GAVE
+                val updatedTx = linkedTx.copy(
+                    partyId = partyId ?: linkedTx.partyId,
+                    amount = grandTotal,
+                    type = expectedType,
+                    timestamp = timestamp
+                )
+                partyDao.updateTransaction(updatedTx)
+                partyDao.touch(updatedTx.partyId, timestamp)
+                syncCashEntryForPartyTransaction(updatedTx, updatedTx.id)
+            }
             billDao.updateBill(
                 existingBill.copy(
                     partyId = partyId,
+                    partyTransactionId = linkedTx?.id ?: existingBill.partyTransactionId,
                     customerName = customerName,
                     subtotal = subtotal,
                     taxPercent = taxPercent,
@@ -867,11 +1010,44 @@ class KhataRepository(private val db: AppDatabase) {
         billDao.updateBill(bill.copy(colorIndex = colorIndex))
     }
 
-    suspend fun softDeleteBill(id: Long) = billDao.softDelete(id)
-    suspend fun restoreBill(id: Long) = billDao.restore(id)
+    suspend fun softDeleteBill(id: Long) {
+        val now = System.currentTimeMillis()
+        val bill = billDao.getBillByIdOnce(id)
+        billDao.softDelete(id, now)
+        if (bill != null && bill.paymentMode != BillPaymentMode.PAYMENT_REQUEST) {
+            val linkedTx = findLinkedTransactionForBill(bill, includeDeleted = false)
+            if (linkedTx != null) {
+                if (bill.partyTransactionId == null) {
+                    billDao.setPartyTransactionId(bill.id, linkedTx.id)
+                }
+                partyDao.softDeleteTransaction(linkedTx.id, now)
+                cashDao.softDeleteByPartyTransactionId(linkedTx.id, now)
+            }
+        }
+    }
+
+    suspend fun restoreBill(id: Long) {
+        val bill = billDao.getBillByIdOnce(id)
+        billDao.restore(id)
+        if (bill != null && bill.paymentMode != BillPaymentMode.PAYMENT_REQUEST) {
+            val linkedTx = findLinkedTransactionForBill(bill, includeDeleted = true)
+            if (linkedTx != null) {
+                partyDao.restoreTransaction(linkedTx.id)
+                cashDao.restoreByPartyTransactionId(linkedTx.id)
+            }
+        }
+    }
+
     suspend fun deleteBillForever(id: Long) {
+        val bill = billDao.getBillByIdOnce(id)
+        val linkedTx = bill?.takeIf { it.paymentMode != BillPaymentMode.PAYMENT_REQUEST }
+            ?.let { findLinkedTransactionForBill(it, includeDeleted = true) }
         billDao.deleteItemsForBill(id)
         billDao.deleteForever(id)
+        if (linkedTx != null) {
+            partyDao.deleteTransactionForever(linkedTx.id)
+            cashDao.deleteByPartyTransactionId(linkedTx.id)
+        }
     }
 
     // Staff Book
@@ -902,6 +1078,10 @@ class KhataRepository(private val db: AppDatabase) {
         } else {
             staffDao.updateAttendance(existing.copy(status = status))
         }
+    }
+
+    suspend fun clearAttendance(businessId: Long, staffId: Long, dateKey: String) {
+        staffDao.deleteAttendanceRecord(businessId, staffId, dateKey)
     }
 
     suspend fun paySalary(staff: StaffEntity, amount: Double, note: String, alsoLogExpense: Boolean) {

@@ -53,9 +53,70 @@ data class BusinessEntity(
     val cardFooterOffsetX: Float = 0f,
     val cardFooterOffsetY: Float = 0f,
     val cardLightText: Boolean = true,
+    val cardExtraTextsJson: String = "[]",
     val isActive: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+data class BusinessCardTextItem(
+    val id: String,
+    val text: String,
+    val x: Float = 0.50f,
+    val y: Float = 0.72f,
+    val fontSize: Float = 26f,
+    val isBold: Boolean = false
+)
+
+object BusinessCardTextCodec {
+    fun decode(json: String): List<BusinessCardTextItem> {
+        if (json.isBlank() || json == "[]") return emptyList()
+        return try {
+            val arr = org.json.JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val text = obj.optString("text", "")
+                    if (text.isBlank()) continue
+                    add(
+                        BusinessCardTextItem(
+                            id = obj.optString("id", "txt_$i"),
+                            text = text,
+                            x = obj.optDouble("x", 0.50).toFloat().coerceIn(0.08f, 0.92f),
+                            y = obj.optDouble("y", 0.72).toFloat().coerceIn(0.08f, 0.92f),
+                            fontSize = obj.optDouble("fontSize", 26.0).toFloat().coerceIn(14f, 64f),
+                            isBold = obj.optBoolean("isBold", false)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun encode(items: List<BusinessCardTextItem>): String {
+        return try {
+            val arr = org.json.JSONArray()
+            items.forEach { item ->
+                if (item.text.isNotBlank()) {
+                    arr.put(
+                        org.json.JSONObject().apply {
+                            put("id", item.id)
+                            put("text", item.text)
+                            put("x", item.x.toDouble())
+                            put("y", item.y.toDouble())
+                            put("fontSize", item.fontSize.toDouble())
+                            put("isBold", item.isBold)
+                        }
+                    )
+                }
+            }
+            arr.toString()
+        } catch (_: Exception) {
+            "[]"
+        }
+    }
+}
 
 @Entity(tableName = "parties")
 data class PartyEntity(
@@ -195,6 +256,7 @@ data class BillEntity(
     val businessId: Long,
     val billNumber: Int,
     val partyId: Long? = null,
+    val partyTransactionId: Long? = null,
     val customerName: String = "",
     val subtotal: Double = 0.0,
     val taxPercent: Double = 0.0,

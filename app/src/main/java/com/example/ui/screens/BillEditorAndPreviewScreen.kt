@@ -93,9 +93,7 @@ import com.example.ui.components.KhataHorizontalBrush
 import com.example.ui.components.ManagePaymentAccountsSheet
 import com.example.ui.components.SelectReceivingAccountSheet
 import com.example.ui.components.SelectedReceivingAccountRow
-import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
@@ -327,7 +325,7 @@ fun BillEditorScreen(
                                     )
                                     if (lines.size > 1) {
                                         IconButton(onClick = { lines.removeAt(idx) }) {
-                                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove item", tint = KhataRed)
+                                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove item", tint = MaterialTheme.khataColors.negative)
                                         }
                                     }
                                 }
@@ -397,7 +395,7 @@ fun BillEditorScreen(
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Grand Total", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                            Text(Formatters.formatRs(grandTotal), style = MaterialTheme.typography.titleLarge.copy(color = BrandOrange, fontWeight = FontWeight.Bold))
+                            Text(Formatters.formatRs(grandTotal), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold))
                         }
                     }
                 }
@@ -405,7 +403,7 @@ fun BillEditorScreen(
 
             if (validationError != null) {
                 item {
-                    Text(validationError!!, color = KhataRed, style = MaterialTheme.typography.bodySmall)
+                    Text(validationError!!, color = MaterialTheme.khataColors.negative, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -462,7 +460,7 @@ fun BillEditorScreen(
                         }
                     },
                     shape = RoundedCornerShape(25.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_bill_button")
                 ) {
                     Text("Save & Preview Invoice", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -578,28 +576,27 @@ fun BillPreviewScreen(
             }
         )
 
-        // Full-height simple white bill filling the screen top to bottom
-        BoxWithConstraints(
+        // Auto-sizing paper bill card (compact for few items, scrollable when long)
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
-            val minSheetHeight = maxHeight
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = minSheetHeight)
-                        .background(Color.White)
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 18.dp, vertical = 20.dp)
                 ) {
-                    // Top half: Header + Bill To + Items table
+                    // Header + Bill To + Items table
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -689,24 +686,32 @@ fun BillPreviewScreen(
                         HorizontalDivider(color = BillInk, thickness = 1.5.dp)
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        Text(
-                            text = if (isSupplierBill) "PURCHASE FROM" else "BILL TO",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = BillMuted,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isSupplierBill) "PURCHASE FROM:" else "BILL TO:",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = BillMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                )
                             )
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" },
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = BillInk
+                            Text(
+                                text = bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" },
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BillInk
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                        )
+                        }
 
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         // Clean light-gray table header
                         Row(
@@ -760,17 +765,28 @@ fun BillPreviewScreen(
                             }
                         } else {
                             items.forEach { item ->
+                                val (dateTag, baseDesc) = Formatters.splitBillItemDate(item.description)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        item.description,
-                                        style = MaterialTheme.typography.bodyMedium.copy(color = BillInk),
-                                        modifier = Modifier.weight(2.1f)
-                                    )
+                                    Column(modifier = Modifier.weight(2.1f).padding(end = 6.dp)) {
+                                        Text(
+                                            baseDesc,
+                                            style = MaterialTheme.typography.bodyMedium.copy(color = BillInk)
+                                        )
+                                        if (dateTag != null) {
+                                            Text(
+                                                dateTag,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = BillMuted,
+                                                    fontSize = 11.sp
+                                                )
+                                            )
+                                        }
+                                    }
                                     Text(
                                         Formatters.formatQty(item.quantity),
                                         style = MaterialTheme.typography.bodySmall.copy(color = BillInkSecondary),
@@ -798,14 +814,13 @@ fun BillPreviewScreen(
                         }
                     }
 
-                    // Bottom half: Totals + Notes/Terms + Footer pinned neatly to bottom of the white bill
+                    // Bottom half: Totals + Notes/Terms + Footer flowing directly below items
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 28.dp)
+                            .padding(top = 16.dp)
                     ) {
-                        HorizontalDivider(color = BillRule, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         if (bill.notes.isNotBlank()) {
                             Text(
@@ -954,7 +969,7 @@ fun BillPreviewScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                         HorizontalDivider(color = BillRule)
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -1028,7 +1043,7 @@ fun BillPreviewScreen(
                                 .weight(1f)
                                 .height(50.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(BrandOrange)
+                                .background(MaterialTheme.khataColors.brandFill)
                                 .clickable { showMarkPaidConfirm = true }
                                 .testTag("mark_bill_paid_button"),
                             contentAlignment = Alignment.Center
@@ -1130,7 +1145,7 @@ fun BillPreviewScreen(
                         },
                         enabled = !isExporting,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.5.dp, BrandOrange.copy(alpha = 0.6f)),
+                        border = BorderStroke(1.5.dp, MaterialTheme.khataColors.brandAccent.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -1139,13 +1154,13 @@ fun BillPreviewScreen(
                         Icon(
                             Icons.Filled.Download,
                             contentDescription = "Download bill image",
-                            tint = BrandOrange,
+                            tint = MaterialTheme.khataColors.brandAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (isExporting) "Saving..." else "Download",
-                            color = BrandOrange,
+                            color = MaterialTheme.khataColors.brandAccent,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
@@ -1247,7 +1262,7 @@ fun BillPreviewScreen(
                         showMarkPaidConfirm = false
                         onMarkAsPaid(bill)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = KhataGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = KhataGreen, contentColor = Color.White)
                 ) {
                     Text("Mark Paid")
                 }

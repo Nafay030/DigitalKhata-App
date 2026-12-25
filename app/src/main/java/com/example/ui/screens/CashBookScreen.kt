@@ -51,9 +51,6 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
@@ -114,7 +111,7 @@ fun CashBookScreen(
                     Text(
                         text = Formatters.formatRs(cashInHand),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            color = if (cashInHand >= 0) KhataGreen else KhataRed,
+                            color = if (cashInHand >= 0) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1,
@@ -134,7 +131,7 @@ fun CashBookScreen(
                     Text(
                         text = Formatters.formatRs(todayBalance),
                         style = MaterialTheme.typography.titleMedium.copy(
-                            color = if (todayBalance >= 0) KhataGreen else KhataRed,
+                            color = if (todayBalance >= 0) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1,
@@ -159,12 +156,12 @@ fun CashBookScreen(
                     Icon(
                         imageVector = Icons.Filled.History,
                         contentDescription = "Cash History",
-                        tint = BrandOrange,
+                        tint = MaterialTheme.khataColors.brandAccent,
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
                         text = "History",
-                        style = MaterialTheme.typography.bodySmall.copy(color = BrandOrange, fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.SemiBold)
                     )
                 }
             }
@@ -239,7 +236,7 @@ fun CashBookScreen(
                                 Text("Out", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
                                 Text(
                                     Formatters.formatRs(dayOut),
-                                    style = MaterialTheme.typography.labelMedium.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold)
                                 )
                             }
                             Column(
@@ -249,7 +246,7 @@ fun CashBookScreen(
                                 Text("In", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
                                 Text(
                                     Formatters.formatRs(dayIn),
-                                    style = MaterialTheme.typography.labelMedium.copy(color = KhataGreen, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
@@ -279,10 +276,10 @@ fun CashBookScreen(
                                         Text(
                                             text = "Ledger",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = BrandOrange,
+                                            color = MaterialTheme.khataColors.brandAccent,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
-                                                .background(MaterialTheme.khataColors.peachTint)
+                                                .background(MaterialTheme.khataColors.brandTint)
                                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                                         )
                                     }
@@ -300,13 +297,13 @@ fun CashBookScreen(
                             }
                             Text(
                                 text = if (isOut) Formatters.formatAmount(entry.amount) else "",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = if (!isOut) Formatters.formatAmount(entry.amount) else "",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataGreen, fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.Bold),
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.weight(1f)
                             )
@@ -331,7 +328,7 @@ fun CashBookScreen(
         val isIn = type == CashTxType.IN
         AmountNoteDialog(
             title = if (isIn) "Cash In" else "Cash Out",
-            accentColor = if (isIn) KhataGreen else KhataRed,
+            accentColor = if (isIn) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
             onDismiss = { dialogType = null },
             onConfirm = { amt, note ->
                 onAddEntry(amt, type, note)
@@ -344,7 +341,7 @@ fun CashBookScreen(
         val isIn = entry.type == CashTxType.IN
         AmountNoteDialog(
             title = "Edit ${if (isIn) "Cash In" else "Cash Out"}",
-            accentColor = if (isIn) KhataGreen else KhataRed,
+            accentColor = if (isIn) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
             initialAmount = Formatters.formatAmount(entry.amount).replace(",", ""),
             initialNote = entry.note,
             confirmText = "Update",
@@ -383,9 +380,9 @@ fun CashBookScreen(
                         dailySummary.forEach { (day, dIn, dOut) ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(day, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.2f))
-                                Text("+${Formatters.formatAmount(dIn)}", color = KhataGreen, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text("+${Formatters.formatAmount(dIn)}", color = MaterialTheme.khataColors.positive, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("-${Formatters.formatAmount(dOut)}", color = KhataRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text("-${Formatters.formatAmount(dOut)}", color = MaterialTheme.khataColors.negative, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

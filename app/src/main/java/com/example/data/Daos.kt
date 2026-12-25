@@ -70,6 +70,12 @@ interface PartyDao {
     @Query("SELECT * FROM party_transactions WHERE partyId = :partyId AND isDeleted = 0 ORDER BY timestamp ASC")
     suspend fun getTransactionsForPartyOnce(partyId: Long): List<PartyTransactionEntity>
 
+    @Query("SELECT * FROM party_transactions WHERE id = :id LIMIT 1")
+    suspend fun getTransactionByIdOnce(id: Long): PartyTransactionEntity?
+
+    @Query("SELECT * FROM party_transactions WHERE partyId = :partyId ORDER BY timestamp ASC")
+    suspend fun getTransactionsForPartyAllOnce(partyId: Long): List<PartyTransactionEntity>
+
     @Query("SELECT * FROM party_transactions WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedTransactions(businessId: Long): Flow<List<PartyTransactionEntity>>
 
@@ -208,8 +214,20 @@ interface BillDao {
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND isDeleted = 0 ORDER BY timestamp DESC")
     fun getBills(businessId: Long): Flow<List<BillEntity>>
 
+    @Query("SELECT * FROM bills WHERE id = :id LIMIT 1")
+    suspend fun getBillByIdOnce(id: Long): BillEntity?
+
+    @Query("SELECT * FROM bills WHERE partyTransactionId = :txId LIMIT 1")
+    suspend fun getBillByPartyTransactionIdOnce(txId: Long): BillEntity?
+
+    @Query("SELECT * FROM bills WHERE businessId = :businessId AND partyId = :partyId ORDER BY timestamp ASC")
+    suspend fun getBillsForPartyAllOnce(businessId: Long, partyId: Long): List<BillEntity>
+
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND partyId = :partyId AND isDeleted = 0 ORDER BY timestamp ASC")
     suspend fun getBillsForPartyOnce(businessId: Long, partyId: Long): List<BillEntity>
+
+    @Query("UPDATE bills SET partyTransactionId = :txId WHERE id = :billId")
+    suspend fun setPartyTransactionId(billId: Long, txId: Long)
 
     @Query("SELECT * FROM bills WHERE businessId = :businessId AND isDeleted = 1 ORDER BY deletedAt DESC")
     fun getDeletedBills(businessId: Long): Flow<List<BillEntity>>
@@ -279,6 +297,9 @@ interface StaffDao {
 
     @Update
     suspend fun updateAttendance(attendance: AttendanceEntity)
+
+    @Query("DELETE FROM attendance WHERE businessId = :businessId AND staffId = :staffId AND dateKey = :dateKey")
+    suspend fun deleteAttendanceRecord(businessId: Long, staffId: Long, dateKey: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSalaryPayment(payment: SalaryPaymentEntity): Long

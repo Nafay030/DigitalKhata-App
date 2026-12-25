@@ -73,9 +73,6 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.ManagePaymentAccountsSheet
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
@@ -257,9 +254,9 @@ fun PartyDetailScreen(
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = when {
-                                isBank -> if (net >= 0) KhataGreen else KhataRed
-                                net > 0 -> KhataRed
-                                net < 0 -> KhataGreen
+                                isBank -> if (net >= 0) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative
+                                net > 0 -> MaterialTheme.khataColors.negative
+                                net < 0 -> MaterialTheme.khataColors.positive
                                 else -> MaterialTheme.khataColors.textSecondary
                             }
                         )
@@ -268,12 +265,12 @@ fun PartyDetailScreen(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "${if (isBank) "In" else "Got"}: ${Formatters.formatRs(totalGot)}",
-                        style = MaterialTheme.typography.labelMedium.copy(color = KhataGreen, fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.SemiBold)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "${if (isBank) "Out" else "Gave"}: ${Formatters.formatRs(totalGave)}",
-                        style = MaterialTheme.typography.labelMedium.copy(color = KhataRed, fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.SemiBold)
                     )
                 }
             }
@@ -317,13 +314,13 @@ fun PartyDetailScreen(
             Text("ENTRIES", style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1.7f))
             Text(
                 if (isBank) "OUT" else "YOU GAVE",
-                style = MaterialTheme.typography.labelSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold),
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 if (isBank) "IN" else "YOU GOT",
-                style = MaterialTheme.typography.labelSmall.copy(color = KhataGreen, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.Bold),
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
@@ -402,7 +399,7 @@ fun PartyDetailScreen(
                                     Icon(
                                         imageVector = Icons.Filled.ReceiptLong,
                                         contentDescription = "Bill attached",
-                                        tint = if (isBillPaid) KhataGreen else BrandOrange,
+                                        tint = if (isBillPaid) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.brandAccent,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Surface(
@@ -413,7 +410,7 @@ fun PartyDetailScreen(
                                             text = if (isBillPaid) "Paid" else "Pending",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isBillPaid) KhataGreen else KhataRed
+                                                color = if (isBillPaid) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative
                                             ),
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
@@ -430,7 +427,7 @@ fun PartyDetailScreen(
                         ) {
                             Text(
                                 text = if (isGave) Formatters.formatAmount(tx.amount) else "",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataRed, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold)
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
@@ -443,7 +440,7 @@ fun PartyDetailScreen(
                         ) {
                             Text(
                                 text = if (!isGave) Formatters.formatAmount(tx.amount) else "",
-                                style = MaterialTheme.typography.titleSmall.copy(color = KhataGreen, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -540,7 +537,7 @@ fun PartyDetailScreen(
         AmountNoteDialog(
             title = if (isBank) (if (isGave) "Money Out" else "Money In")
             else (if (isGave) "You Gave Rs" else "You Got Rs"),
-            accentColor = if (isGave) KhataRed else KhataGreen,
+            accentColor = if (isGave) MaterialTheme.khataColors.negative else MaterialTheme.khataColors.positive,
             onDismiss = { activeTxDialogType = null },
             onConfirm = { amt, note ->
                 onAddTransaction(amt, type, note)
@@ -553,7 +550,7 @@ fun PartyDetailScreen(
         val isGave = tx.type == PartyTxType.GAVE
         AmountNoteDialog(
             title = "Edit Entry",
-            accentColor = if (isGave) KhataRed else KhataGreen,
+            accentColor = if (isGave) MaterialTheme.khataColors.negative else MaterialTheme.khataColors.positive,
             initialAmount = Formatters.formatAmount(tx.amount).replace(",", ""),
             initialNote = tx.note,
             confirmText = "Update",
@@ -588,15 +585,15 @@ fun PartyDetailScreen(
                                 showEditPartyDialog = false
                                 showPaymentAccountsSheet = true
                             },
-                            border = BorderStroke(1.dp, BrandOrange),
+                            border = BorderStroke(1.dp, MaterialTheme.khataColors.brandAccent),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Icon(Icons.Filled.AccountBalance, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.AccountBalance, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 "Payment Accounts (${partyPaymentAccounts.size})",
-                                color = BrandOrange,
+                                color = MaterialTheme.khataColors.brandAccent,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -611,7 +608,7 @@ fun PartyDetailScreen(
                             showEditPartyDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White)
                 ) { Text("Save") }
             },
             dismissButton = {

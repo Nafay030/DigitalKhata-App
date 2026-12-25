@@ -279,7 +279,8 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
                 )
             )
         }
-        partyTxs.forEach {
+        val linkedDeletedTxIds = bills.mapNotNull { it.partyTransactionId }.toSet()
+        partyTxs.filterNot { it.id in linkedDeletedTxIds }.forEach {
             items.add(
                 RecycleItem(
                     id = it.id,
@@ -930,6 +931,13 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun clearAttendance(staffId: Long, dateKey: String = Formatters.todayDateKey()) {
+        val bizId = requireBizId() ?: return
+        viewModelScope.launch {
+            repository.clearAttendance(bizId, staffId, dateKey)
+        }
+    }
+
     fun paySalary(staff: StaffEntity, amount: Double, note: String, alsoLogExpense: Boolean) {
         viewModelScope.launch {
             repository.paySalary(staff, amount, note.trim(), alsoLogExpense)
@@ -995,16 +1003,28 @@ class DigitalKhataViewModel(application: Application) : AndroidViewModel(applica
 
     fun deleteRecycleItemForever(item: RecycleItem) {
         viewModelScope.launch {
-            when (item.type) {
-                RecycleItemType.PARTY -> repository.deletePartyForever(item.id)
-                RecycleItemType.PARTY_TX -> repository.deletePartyTransactionForever(item.id)
-                RecycleItemType.CASH -> repository.deleteCashEntryForever(item.id)
-                RecycleItemType.STOCK -> repository.deleteStockItemForever(item.id)
-                RecycleItemType.BILL -> repository.deleteBillForever(item.id)
-                RecycleItemType.STAFF -> repository.deleteStaffForever(item.id)
-                RecycleItemType.EXPENSE -> repository.deleteExpenseForever(item.id)
-            }
+            deleteSingleRecycleItemForever(item)
             toast("Permanently deleted")
+        }
+    }
+
+    fun emptyRecycleBin(items: List<RecycleItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            items.forEach { deleteSingleRecycleItemForever(it) }
+            toast(if (items.size == 1) "Deleted 1 item permanently" else "Deleted ${items.size} items permanently")
+        }
+    }
+
+    private suspend fun deleteSingleRecycleItemForever(item: RecycleItem) {
+        when (item.type) {
+            RecycleItemType.PARTY -> repository.deletePartyForever(item.id)
+            RecycleItemType.PARTY_TX -> repository.deletePartyTransactionForever(item.id)
+            RecycleItemType.CASH -> repository.deleteCashEntryForever(item.id)
+            RecycleItemType.STOCK -> repository.deleteStockItemForever(item.id)
+            RecycleItemType.BILL -> repository.deleteBillForever(item.id)
+            RecycleItemType.STAFF -> repository.deleteStaffForever(item.id)
+            RecycleItemType.EXPENSE -> repository.deleteExpenseForever(item.id)
         }
     }
 }

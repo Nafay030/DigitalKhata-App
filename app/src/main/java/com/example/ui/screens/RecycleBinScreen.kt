@@ -25,14 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,13 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.KhataGradientHeader
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
@@ -60,19 +62,45 @@ fun RecycleBinScreen(
     items: List<RecycleItem>,
     onBack: () -> Unit,
     onRestore: (RecycleItem) -> Unit,
-    onDeleteForever: (RecycleItem) -> Unit
+    onDeleteForever: (RecycleItem) -> Unit,
+    onEmptyBin: (List<RecycleItem>) -> Unit
 ) {
     BackHandler { onBack() }
 
     var selectedType by remember { mutableStateOf<RecycleItemType?>(null) }
     var confirmPermanentItem by remember { mutableStateOf<RecycleItem?>(null) }
+    var showConfirmEmptyBin by remember { mutableStateOf(false) }
 
     val filtered = remember(items, selectedType) {
         if (selectedType == null) items else items.filter { it.type == selectedType }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        KhataGradientHeader(title = "Recycle Bin", onBack = onBack, bottomPadding = 16.dp)
+        KhataGradientHeader(
+            title = "Recycle Bin",
+            onBack = onBack,
+            bottomPadding = 16.dp,
+            actions = {
+                if (filtered.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showConfirmEmptyBin = true },
+                        modifier = Modifier.testTag("empty_recycle_bin_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteSweep,
+                            contentDescription = "Empty Recycle Bin",
+                            tint = Color.White
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (selectedType == null) "Empty" else "Clear",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -82,7 +110,7 @@ fun RecycleBinScreen(
                 val active = selectedType == null
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = if (active) BrandOrange else MaterialTheme.colorScheme.surface,
+                    color = if (active) MaterialTheme.khataColors.brandFill else MaterialTheme.colorScheme.surface,
                     border = if (active) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                     modifier = Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).clickable { selectedType = null }
                 ) {
@@ -97,7 +125,7 @@ fun RecycleBinScreen(
                 if (count > 0 || active) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = if (active) BrandOrange else MaterialTheme.colorScheme.surface,
+                        color = if (active) MaterialTheme.khataColors.brandFill else MaterialTheme.colorScheme.surface,
                         border = if (active) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                         modifier = Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).clickable { selectedType = type }
                     ) {
@@ -135,10 +163,10 @@ fun RecycleBinScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.khataColors.peachTint) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.khataColors.brandTint) {
                                     Text(
                                         item.type.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(color = BrandOrange, fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -160,17 +188,17 @@ fun RecycleBinScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
                                     onClick = { onRestore(item) },
-                                    border = BorderStroke(1.dp, KhataGreen),
+                                    border = BorderStroke(1.dp, MaterialTheme.khataColors.positive),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
-                                    Icon(Icons.Filled.Restore, contentDescription = null, tint = KhataGreen)
+                                    Icon(Icons.Filled.Restore, contentDescription = null, tint = MaterialTheme.khataColors.positive)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Restore", color = KhataGreen, fontWeight = FontWeight.SemiBold)
+                                    Text("Restore", color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.SemiBold)
                                 }
                                 Button(
                                     onClick = { confirmPermanentItem = item },
-                                    colors = ButtonDefaults.buttonColors(containerColor = KhataRed),
+                                    colors = ButtonDefaults.buttonColors(containerColor = KhataRed, contentColor = Color.White),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
@@ -196,6 +224,24 @@ fun RecycleBinScreen(
             onConfirm = {
                 onDeleteForever(item)
                 confirmPermanentItem = null
+            }
+        )
+    }
+
+    if (showConfirmEmptyBin && filtered.isNotEmpty()) {
+        val label = selectedType?.label
+        ConfirmDeleteDialog(
+            title = if (label == null) "Empty Recycle Bin?" else "Clear All $label?",
+            message = if (label == null) {
+                "All ${filtered.size} deleted item(s) will be erased permanently from this device. This cannot be undone."
+            } else {
+                "All ${filtered.size} deleted $label item(s) will be erased permanently from this device. This cannot be undone."
+            },
+            confirmText = if (label == null) "Empty Bin" else "Clear All",
+            onDismiss = { showConfirmEmptyBin = false },
+            onConfirm = {
+                onEmptyBin(filtered.toList())
+                showConfirmEmptyBin = false
             }
         )
     }

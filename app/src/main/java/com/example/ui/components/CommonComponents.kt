@@ -65,24 +65,39 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.BrandOrangeBright
-import com.example.ui.theme.BrandOrangeDeep
+import androidx.compose.runtime.ReadOnlyComposable
+import com.example.ui.theme.BrandFillBrightDark
+import com.example.ui.theme.BrandFillDark
+import com.example.ui.theme.BrandFillDeepDark
+import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.BrandPrimaryBright
+import com.example.ui.theme.BrandPrimaryDeep
 import com.example.ui.theme.KhataAmber
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataGreenDark
 import com.example.ui.theme.KhataRed
 import com.example.ui.theme.KhataRedDark
+import com.example.ui.theme.LocalKhataColors
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 
-val KhataHeaderBrush = Brush.verticalGradient(
-    colors = listOf(BrandOrangeBright, BrandOrange, BrandOrangeDeep)
-)
+val KhataHeaderBrush: Brush
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalKhataColors.current.isDark) {
+        Brush.verticalGradient(colors = listOf(BrandFillBrightDark, BrandFillDark, BrandFillDeepDark))
+    } else {
+        Brush.verticalGradient(colors = listOf(BrandPrimaryBright, BrandPrimary, BrandPrimaryDeep))
+    }
 
-val KhataHorizontalBrush = Brush.horizontalGradient(
-    colors = listOf(BrandOrangeBright, BrandOrangeDeep)
-)
+val KhataHorizontalBrush: Brush
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalKhataColors.current.isDark) {
+        Brush.horizontalGradient(colors = listOf(BrandFillBrightDark, BrandFillDeepDark))
+    } else {
+        Brush.horizontalGradient(colors = listOf(BrandPrimaryBright, BrandPrimaryDeep))
+    }
 
 val KhataRedButtonBrush = Brush.horizontalGradient(
     colors = listOf(KhataRedDark, KhataRed)
@@ -214,13 +229,13 @@ private fun QuickBookTile(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.khataColors.peachTint),
+                    .background(MaterialTheme.khataColors.avatarNeutral),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label.replace("\n", " "),
-                    tint = KhataAmber,
+                    tint = MaterialTheme.khataColors.textSecondary,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -295,7 +310,7 @@ fun SearchFilterPdfRow(
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
-                        cursorBrush = SolidColor(BrandOrange),
+                        cursorBrush = SolidColor(MaterialTheme.khataColors.brandAccent),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("search_input")
@@ -311,7 +326,7 @@ fun SearchFilterPdfRow(
                 Icon(
                     imageVector = Icons.Filled.FilterAlt,
                     contentDescription = "Filter",
-                    tint = if (filterActive) BrandOrangeDeep else KhataRed,
+                    tint = if (filterActive) MaterialTheme.khataColors.brandAccentDeep else MaterialTheme.khataColors.negative,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -325,7 +340,7 @@ fun SearchFilterPdfRow(
                     Icon(
                         imageVector = Icons.Filled.PictureAsPdf,
                         contentDescription = "Export PDF",
-                        tint = KhataRed,
+                        tint = MaterialTheme.khataColors.negative,
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
@@ -334,7 +349,7 @@ fun SearchFilterPdfRow(
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = KhataRed
+                        color = MaterialTheme.khataColors.negative
                     )
                 }
             }
@@ -448,8 +463,8 @@ fun KhataPillFab(
 fun InitialAvatar(
     name: String,
     modifier: Modifier = Modifier,
-    bgColor: Color = MaterialTheme.khataColors.avatarWarm,
-    textColor: Color = KhataRed,
+    bgColor: Color = MaterialTheme.khataColors.avatarNeutral,
+    textColor: Color = MaterialTheme.khataColors.negative,
     size: Dp = 44.dp
 ) {
     Box(
@@ -489,13 +504,13 @@ fun EmptyStateView(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.khataColors.peachTint),
+                .background(MaterialTheme.khataColors.brandTint),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = BrandOrange,
+                tint = MaterialTheme.khataColors.brandAccent,
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -518,7 +533,10 @@ fun EmptyStateView(
             Button(
                 onClick = onAction,
                 shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.khataColors.brandFill,
+                    contentColor = Color.White
+                ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier = Modifier.height(48.dp)
             ) {
@@ -601,7 +619,7 @@ fun AmountNoteDialog(
             Row {
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
-                        Text("Delete", color = KhataRed)
+                        Text("Delete", color = MaterialTheme.khataColors.negative)
                     }
                 }
                 TextButton(onClick = onDismiss) {
@@ -627,7 +645,7 @@ fun ConfirmDeleteDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = KhataRed)
+                colors = ButtonDefaults.buttonColors(containerColor = KhataRed, contentColor = Color.White)
             ) {
                 Text(confirmText)
             }

@@ -24,6 +24,7 @@ import com.example.R
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
 import com.example.data.BillPaymentMode
+import com.example.data.BusinessCardTextCodec
 import com.example.data.BusinessEntity
 import com.example.data.displayCode
 import java.io.ByteArrayOutputStream
@@ -109,6 +110,23 @@ object Formatters {
     fun todayDateKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    fun formatBillEntryDate(millis: Long): String {
+        val entryCal = Calendar.getInstance().apply { timeInMillis = millis }
+        val nowCal = Calendar.getInstance()
+        val pattern = if (entryCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) "dd MMM" else "dd MMM yy"
+        return SimpleDateFormat(pattern, Locale.US).format(Date(millis))
+    }
+
+    private val BILL_DATE_PREFIX_REGEX =
+        Regex("^(\\d{2} [A-Za-z]{3}(?: \\d{2,4})?)\\s*·\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
+
+    /** Splits "24 Dec · Sugar" into ("24 Dec" to "Sugar"), or (null to description) when untagged. */
+    fun splitBillItemDate(description: String): Pair<String?, String> {
+        val match = BILL_DATE_PREFIX_REGEX.matchEntire(description.trim())
+        return if (match != null) match.groupValues[1] to match.groupValues[2].trim()
+        else null to description
+    }
+
     fun startOfDay(millis: Long): Long {
         val cal = Calendar.getInstance().apply {
             timeInMillis = millis
@@ -170,7 +188,7 @@ object ShareAndPdfHelper {
         var canvas = page.canvas
 
         val brandPaint = Paint().apply {
-            color = Color.parseColor("#E64A19")
+            color = Color.parseColor("#1E7E58")
             style = Paint.Style.FILL
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -179,7 +197,7 @@ object ShareAndPdfHelper {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FFE4D6")
+            color = Color.parseColor("#D8F0E6")
             textSize = 11f
         }
         val summaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -187,9 +205,9 @@ object ShareAndPdfHelper {
             textSize = 11.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val headerBgPaint = Paint().apply { color = Color.parseColor("#FFF0E8") }
+        val headerBgPaint = Paint().apply { color = Color.parseColor("#EAF6F1") }
         val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#C83E1D")
+            color = Color.parseColor("#166143")
             textSize = 10f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -277,20 +295,35 @@ object ShareAndPdfHelper {
             1 -> "#64748B"
             2 -> "#0D7C7B"
             3 -> "#1E293B"
-            else -> "#E64A19"
+            else -> "#1E7E58"
         }
         val accent = Color.parseColor(accentHex)
 
+        val isTotalBill = bill.paymentMode == BillPaymentMode.PAYMENT_REQUEST
+        val isPurchaseBill = bill.paymentMode == BillPaymentMode.PURCHASE
+        val alreadyPaid = if (bill.taxPercent == 0.0 && bill.discountPercent == 0.0) {
+            (bill.subtotal - bill.grandTotal).takeIf { it > 0.01 } ?: 0.0
+        } else 0.0
+        val parsedItems = items.map { Formatters.splitBillItemDate(it.description) }
+        val itemRowHeights = parsedItems.map { (dateTag, _) -> if (dateTag != null) 38f else 28f }
+        val rowsTotalHeight = if (items.isEmpty()) 34f else itemRowHeights.sum()
+        val summaryLines = 1 +
+            (if (bill.taxPercent > 0.0) 1 else 0) +
+            (if (bill.discountPercent > 0.0) 1 else 0) +
+            (if (alreadyPaid > 0.0) 1 else 0)
+        val notesHeight = if (bill.notes.isNotBlank()) 44f else 0f
+        val computedHeight = (194f + 30f + rowsTotalHeight + 20f + summaryLines * 18f + 34f + notesHeight + 56f).toInt()
+
         val pdf = PdfDocument()
         val pageWidth = 595
-        val pageHeight = 842
+        val pageHeight = maxOf(380, computedHeight)
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
         val canvas = page.canvas
 
         val accentPaint = Paint().apply { color = accent }
         val bigTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
-            textSize = 34f
+            textSize = 32f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -301,6 +334,10 @@ object ShareAndPdfHelper {
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#475569")
             textSize = 10.5f
+        }
+        val dateSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B")
+            textSize = 8.5f
         }
         val whiteBold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -314,19 +351,32 @@ object ShareAndPdfHelper {
 
         // Accent top bar
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 10f, accentPaint)
-        canvas.drawText("INVOICE", 40f, 70f, bigTitle)
-        canvas.drawText(business.name.ifBlank { "Digital Khata" }, 40f, 96f, boldPaint)
-        if (business.phone.isNotBlank()) canvas.drawText(business.phone, 40f, 112f, bodyPaint)
-        if (business.address.isNotBlank()) canvas.drawText(business.address, 40f, 128f, bodyPaint)
+        val heading = when {
+            isTotalBill -> "TOTAL BILL"
+            isPurchaseBill -> "PURCHASE BILL"
+            else -> "INVOICE"
+        }
+        canvas.drawText(heading, 40f, 66f, bigTitle)
+        canvas.drawText(business.name.ifBlank { "Digital Khata" }, 40f, 92f, boldPaint)
+        if (business.phone.isNotBlank()) canvas.drawText(business.phone, 40f, 108f, bodyPaint)
+        if (business.address.isNotBlank()) canvas.drawText(business.address, 40f, 124f, bodyPaint)
 
-        canvas.drawText("Invoice No: #${bill.billNumber}", 380f, 64f, boldPaint)
-        canvas.drawText("Date: ${Formatters.formatDateOnly(bill.timestamp)}", 380f, 82f, bodyPaint)
-        canvas.drawText("Status: ${bill.paymentMode.replace("_", " ")}", 380f, 100f, bodyPaint)
+        canvas.drawText(bill.displayCode(), 380f, 60f, boldPaint)
+        canvas.drawText("Date: ${Formatters.formatDateOnly(bill.timestamp)}", 380f, 78f, bodyPaint)
+        canvas.drawText(
+            "Status: ${if (isTotalBill) "PAYMENT DUE" else bill.paymentMode.replace("_", " ")}",
+            380f,
+            96f,
+            bodyPaint
+        )
 
-        canvas.drawText("BILL TO:", 40f, 166f, boldPaint)
-        canvas.drawText(bill.customerName.ifBlank { "Walk-in Customer" }, 40f, 184f, bodyPaint)
+        val pdfBillToLabel = if (isPurchaseBill) "PURCHASE FROM:" else "BILL TO:"
+        val pdfPartyName = bill.customerName.ifBlank { if (isPurchaseBill) "Supplier" else "Walk-in Customer" }
+        canvas.drawText(pdfBillToLabel, 40f, 166f, boldPaint)
+        val pdfLabelW = boldPaint.measureText(pdfBillToLabel)
+        canvas.drawText(pdfPartyName, 40f + pdfLabelW + 8f, 166f, bodyPaint)
 
-        var y = 216f
+        var y = 194f
         canvas.drawRect(40f, y, pageWidth - 40f, y + 26f, accentPaint)
         canvas.drawText("ITEM", 52f, y + 17f, whiteBold)
         canvas.drawText("QTY", 330f, y + 17f, whiteBold)
@@ -334,43 +384,63 @@ object ShareAndPdfHelper {
         canvas.drawText("TOTAL", 480f, y + 17f, whiteBold)
         y += 30f
 
-        items.forEach { item ->
-            canvas.drawText(item.description.take(36), 52f, y + 14f, bodyPaint)
-            canvas.drawText(Formatters.formatQty(item.quantity), 330f, y + 14f, bodyPaint)
-            canvas.drawText(Formatters.formatAmount(item.unitPrice), 395f, y + 14f, bodyPaint)
-            canvas.drawText(Formatters.formatAmount(item.total), 480f, y + 14f, boldPaint)
-            canvas.drawLine(40f, y + 22f, pageWidth - 40f, y + 22f, linePaint)
-            y += 28f
+        if (items.isEmpty()) {
+            canvas.drawText("No items added", 52f, y + 16f, dateSubPaint)
+            y += 34f
+        } else {
+            items.forEachIndexed { idx, item ->
+                val (dateTag, baseDesc) = parsedItems[idx]
+                val rowH = itemRowHeights[idx]
+                canvas.drawText(baseDesc.take(40), 52f, y + 14f, bodyPaint)
+                if (dateTag != null) {
+                    canvas.drawText(dateTag, 52f, y + 26f, dateSubPaint)
+                }
+                canvas.drawText(Formatters.formatQty(item.quantity), 330f, y + 14f, bodyPaint)
+                canvas.drawText(Formatters.formatAmount(item.unitPrice), 395f, y + 14f, bodyPaint)
+                canvas.drawText(Formatters.formatAmount(item.total), 480f, y + 14f, boldPaint)
+                canvas.drawLine(40f, y + rowH - 6f, pageWidth - 40f, y + rowH - 6f, linePaint)
+                y += rowH
+            }
         }
 
-        y += 20f
+        y += 18f
         canvas.drawText("Sub-total:", 380f, y, bodyPaint)
         canvas.drawText(Formatters.formatRs(bill.subtotal), 470f, y, bodyPaint)
-        y += 18f
-        canvas.drawText("Tax (${Formatters.formatQty(bill.taxPercent)}%):", 380f, y, bodyPaint)
-        canvas.drawText(Formatters.formatRs(bill.subtotal * bill.taxPercent / 100.0), 470f, y, bodyPaint)
-        y += 18f
-        canvas.drawText("Discount (${Formatters.formatQty(bill.discountPercent)}%):", 380f, y, bodyPaint)
-        canvas.drawText("-${Formatters.formatRs(bill.subtotal * bill.discountPercent / 100.0)}", 470f, y, bodyPaint)
+        if (bill.taxPercent > 0.0) {
+            y += 18f
+            canvas.drawText("Tax (${Formatters.formatQty(bill.taxPercent)}%):", 380f, y, bodyPaint)
+            canvas.drawText(Formatters.formatRs(bill.subtotal * bill.taxPercent / 100.0), 470f, y, bodyPaint)
+        }
+        if (bill.discountPercent > 0.0) {
+            y += 18f
+            canvas.drawText("Discount (${Formatters.formatQty(bill.discountPercent)}%):", 380f, y, bodyPaint)
+            canvas.drawText("-${Formatters.formatRs(bill.subtotal * bill.discountPercent / 100.0)}", 470f, y, bodyPaint)
+        }
+        if (alreadyPaid > 0.0) {
+            y += 18f
+            canvas.drawText("Already Paid:", 380f, y, bodyPaint)
+            canvas.drawText("-${Formatters.formatRs(alreadyPaid)}", 470f, y, bodyPaint)
+        }
         y += 24f
         canvas.drawLine(375f, y - 14f, pageWidth - 40f, y - 14f, accentPaint)
         val totalPaint = Paint(boldPaint).apply {
             textSize = 13f
             color = accent
         }
-        canvas.drawText("Grand Total:", 380f, y + 4f, totalPaint)
+        canvas.drawText(if (isTotalBill) "Balance Due:" else "Grand Total:", 380f, y + 4f, totalPaint)
         canvas.drawText(Formatters.formatRs(bill.grandTotal), 470f, y + 4f, totalPaint)
 
         if (bill.notes.isNotBlank()) {
-            y += 50f
+            y += 32f
             canvas.drawText("Notes:", 40f, y, boldPaint)
-            canvas.drawText(bill.notes.take(80), 40f, y + 16f, bodyPaint)
+            canvas.drawText(bill.notes.take(86), 40f, y + 15f, bodyPaint)
         }
 
-        canvas.drawText("Digital Khata Invoice", 40f, pageHeight - 28f, bodyPaint)
+        canvas.drawText("Digital Khata", 40f, pageHeight - 24f, dateSubPaint)
         pdf.finishPage(page)
 
-        val file = File(sharedDir(context), "invoice_${bill.billNumber}.pdf")
+        val prefix = if (isTotalBill) "total" else "invoice"
+        val file = File(sharedDir(context), "${prefix}_${bill.billNumber}.pdf")
         FileOutputStream(file).use { pdf.writeTo(it) }
         pdf.close()
 
@@ -382,7 +452,7 @@ object ShareAndPdfHelper {
             1 -> "#64748B"
             2 -> "#0D7C7B"
             3 -> "#1E293B"
-            else -> "#E64A19"
+            else -> "#1E7E58"
         }
         return Color.parseColor(accentHex)
     }
@@ -487,14 +557,16 @@ object ShareAndPdfHelper {
         }
 
         val descColWidth = (contentWidth * 0.46f).toInt()
-        val itemLayouts = items.map { item ->
+        val parsedItems = items.map { Formatters.splitBillItemDate(it.description) }
+        val itemLayouts = parsedItems.map { (_, baseDesc) ->
             StaticLayout.Builder.obtain(
-                item.description, 0, item.description.length, itemDescPaint, descColWidth
+                baseDesc, 0, baseDesc.length, itemDescPaint, descColWidth
             ).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         }
+        val dateTagHeight = 28f
         val notesLayout = if (bill.notes.isNotBlank()) {
             StaticLayout.Builder.obtain(
-                bill.notes, 0, bill.notes.length, noteTextPaint, (contentWidth * 0.46f).toInt()
+                bill.notes, 0, bill.notes.length, noteTextPaint, (contentWidth * 0.72f).toInt()
             ).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         } else null
 
@@ -509,17 +581,26 @@ object ShareAndPdfHelper {
             if (bill.paymentBankName.isNotBlank()) 1 else 0,
             rightPaymentLinesCount
         )
-        val paymentBoxHeight = if (hasPaymentBox) (48f + paymentLinesCount * 32f + 30f) else 0f
+        val paymentBoxHeight = if (hasPaymentBox) (44f + paymentLinesCount * 32f + 16f + 24f) else 0f
 
         val headerHeight = 250f +
             (if (business.phone.isNotBlank()) 34f else 0f) +
             (if (business.address.isNotBlank()) 34f else 0f)
-        val rowsHeight = if (items.isEmpty()) 90f else itemLayouts.sumOf { (it.height + 48).toDouble() }.toFloat()
-        val notesBlockHeight = if (notesLayout != null) notesLayout.height + 48f else 0f
-        val totalsBlockHeight = 210f + notesBlockHeight + paymentBoxHeight + 96f
-        val contentTotalHeight = (72f + headerHeight + 130f + 68f + rowsHeight + 80f + totalsBlockHeight + 60f).toInt()
-        // Keep full clean A4-like vertical bill proportion (1080 x 1528 minimum)
-        val height = maxOf(1528, contentTotalHeight)
+        val rowsHeight = if (items.isEmpty()) 80f else itemLayouts.indices.sumOf { idx ->
+            val extraDate = if (parsedItems[idx].first != null) dateTagHeight else 0f
+            (itemLayouts[idx].height + extraDate + 44f).toDouble()
+        }.toFloat()
+        val notesBlockHeight = if (notesLayout != null) (notesLayout.height + 64f) else 0f
+        val alreadyPaidEstimate = if (bill.taxPercent == 0.0 && bill.discountPercent == 0.0) {
+            (bill.subtotal - bill.grandTotal).takeIf { it > 0.01 } ?: 0.0
+        } else 0.0
+        val summaryRowsExtra = (if (bill.taxPercent > 0.0) 40f else 0f) +
+            (if (bill.discountPercent > 0.0) 40f else 0f) +
+            (if (alreadyPaidEstimate > 0.0) 40f else 0f)
+        val totalsBlockHeight = 110f + summaryRowsExtra
+        // Auto-adjust height snugly to actual content (compact bills stay compact, long bills expand fully)
+        val height = (22f + headerHeight + 18f + 44f + 42f + 64f + rowsHeight + 48f +
+            notesBlockHeight + paymentBoxHeight + totalsBlockHeight + 104f).toInt()
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -577,10 +658,12 @@ object ShareAndPdfHelper {
         canvas.drawLine(padX, y, width - padX, y, inkRulePaint)
         y += 44f
 
-        canvas.drawText(if (isSupplierBill) "PURCHASE FROM" else "BILL TO", padX, y, labelPaint)
-        y += 36f
-        canvas.drawText(bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" }, padX, y, bizPaint)
-        y += 50f
+        val billToLabel = if (isSupplierBill) "PURCHASE FROM:" else "BILL TO:"
+        val partyDisplayName = bill.customerName.ifBlank { if (isSupplierBill) "Supplier" else "Walk-in Customer" }
+        canvas.drawText(billToLabel, padX, y, labelPaint)
+        val labelWidth = labelPaint.measureText(billToLabel)
+        canvas.drawText(partyDisplayName, padX + labelWidth + 14f, y, bizPaint)
+        y += 42f
 
         // Clean light-gray table header
         val tableHeaderHeight = 64f
@@ -597,30 +680,41 @@ object ShareAndPdfHelper {
         y += tableHeaderHeight
 
         if (items.isEmpty()) {
-            canvas.drawText("No items added", padX + 20f, y + 54f, mutedPaint)
+            canvas.drawText("No items added", padX + 20f, y + 50f, mutedPaint)
+            y += 80f
         } else {
+            val itemDatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = muted
+                textSize = 20f
+            }
             items.forEachIndexed { idx, item ->
                 val layout = itemLayouts[idx]
-                val rowTop = y + 24f
+                val (dateTag, _) = parsedItems[idx]
+                val rowTop = y + 22f
                 canvas.save()
                 canvas.translate(padX + 20f, rowTop)
                 layout.draw(canvas)
                 canvas.restore()
+
+                if (dateTag != null) {
+                    canvas.drawText(dateTag, padX + 20f, rowTop + layout.height + 22f, itemDatePaint)
+                }
 
                 val valY = rowTop + 23f
                 canvas.drawText(Formatters.formatQty(item.quantity), colQtyX, valY, itemValPaint)
                 canvas.drawText(Formatters.formatAmount(item.unitPrice), colRateX, valY, itemValPaint)
                 canvas.drawText(Formatters.formatAmount(item.total), colTotalX, valY, itemTotalPaint)
 
-                y += layout.height + 48f
+                val extraDate = if (dateTag != null) dateTagHeight else 0f
+                y += layout.height + extraDate + 44f
                 canvas.drawLine(padX, y, width - padX, y, linePaint)
             }
         }
 
-        // Anchor totals, notes/terms, and footer cleanly at the bottom of the bill
-        val footerLineY = height - 96f
-        val bottomBlockStartY = maxOf(y + 56f, footerLineY - totalsBlockHeight + 48f)
-        canvas.drawLine(padX, bottomBlockStartY - 26f, width - padX, bottomBlockStartY - 26f, linePaint)
+        // Flow totals, notes, and footer directly beneath the items list (auto-sized height)
+        val footerLineY = height - 88f
+        val bottomBlockStartY = y + 36f
+        canvas.drawLine(padX, bottomBlockStartY - 22f, width - padX, bottomBlockStartY - 22f, linePaint)
 
         var blockY = bottomBlockStartY
         if (notesLayout != null) {
@@ -872,88 +966,36 @@ object ShareAndPdfHelper {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val catPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = subColor
-            textSize = 26f
-            textAlign = Paint.Align.CENTER
-        }
-        val ownerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textColor
-            textSize = 28f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = subColor
-            textSize = 24f
-        }
-        val rightInfoPaint = Paint(infoPaint).apply {
-            textAlign = Paint.Align.RIGHT
-        }
 
-        // Draw Business Name & Category centered at (hx, hy)
+        // Draw Business Name centered at (hx, hy)
         val hx = BusinessCardLayout.headerCenterX(business, template) * width
         val hy = BusinessCardLayout.headerCenterY(business, template) * height
         val nameFm = namePaint.fontMetrics
-        val catFm = catPaint.fontMetrics
         val nameH = nameFm.descent - nameFm.ascent
-        val catH = catFm.descent - catFm.ascent
-        val headerGap = 8f
-        val totalHeaderH = nameH + headerGap + catH
-        val headerTop = hy - totalHeaderH / 2f
-        canvas.drawText(business.name, hx, headerTop - nameFm.ascent, namePaint)
-        canvas.drawText(
-            business.category.ifBlank { "Retailer / Business" },
-            hx,
-            headerTop + nameH + headerGap - catFm.ascent,
-            catPaint
-        )
+        val nameBaseY = hy - nameH / 2f - nameFm.ascent
+        canvas.drawText(business.name, hx, nameBaseY, namePaint)
 
-        // Draw Contact Info (split default layout vs compact movable block)
-        val fy = BusinessCardLayout.footerCenterY(business) * height
-        val ownerLabel = business.ownerName.ifBlank { "Owner" }
-        val phoneLabel = business.phone.ifBlank { "Add phone number" }
-        val ownerFm = ownerPaint.fontMetrics
-        val infoFm = infoPaint.fontMetrics
-        val ownerH = ownerFm.descent - ownerFm.ascent
-        val infoH = infoFm.descent - infoFm.ascent
-        val lineGap = 6f
-
-        if (BusinessCardLayout.isSplitFooter(business)) {
-            val leftX = BusinessCardLayout.baseFooterLeft(template) * width
-            val rightX = BusinessCardLayout.BASE_FOOTER_RIGHT * width
-            val footerH = ownerH + lineGap + infoH
-            val footerTop = fy - footerH / 2f
-            val ownerBase = footerTop - ownerFm.ascent
-            val phoneBase = footerTop + ownerH + lineGap - infoFm.ascent
-            canvas.drawText(ownerLabel, leftX, ownerBase, ownerPaint)
-            canvas.drawText(phoneLabel, leftX, phoneBase, infoPaint)
-            if (business.address.isNotBlank()) {
-                canvas.drawText(business.address, rightX, phoneBase, rightInfoPaint)
-            }
-        } else {
-            val fxFrac = BusinessCardLayout.footerCenterX(business)
-            val fx = fxFrac * width
-            val align = when {
-                fxFrac < 0.36f -> Paint.Align.LEFT
-                fxFrac > 0.64f -> Paint.Align.RIGHT
-                else -> Paint.Align.CENTER
-            }
-            ownerPaint.textAlign = align
-            infoPaint.textAlign = align
-            val anchorX = when (align) {
-                Paint.Align.LEFT -> (fx - width * 0.16f).coerceAtLeast(44f)
-                Paint.Align.RIGHT -> (fx + width * 0.16f).coerceAtMost(width - 44f)
-                else -> fx
-            }
-            val hasAddress = business.address.isNotBlank()
-            val footerH = ownerH + lineGap + infoH + if (hasAddress) (lineGap + infoH) else 0f
-            val footerTop = fy - footerH / 2f
-            val ownerBase = footerTop - ownerFm.ascent
-            val phoneBase = footerTop + ownerH + lineGap - infoFm.ascent
-            canvas.drawText(ownerLabel, anchorX, ownerBase, ownerPaint)
-            canvas.drawText(phoneLabel, anchorX, phoneBase, infoPaint)
-            if (hasAddress) {
-                canvas.drawText(business.address, anchorX, phoneBase + lineGap + infoH, infoPaint)
+        // Draw user-added custom text items independently at their exact (x, y) coordinates
+        val extraTexts = BusinessCardTextCodec.decode(business.cardExtraTextsJson)
+        val extraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+        }
+        extraTexts.forEach { item ->
+            extraPaint.color = if (item.isBold) textColor else subColor
+            extraPaint.textSize = item.fontSize
+            extraPaint.typeface = Typeface.create(
+                Typeface.DEFAULT,
+                if (item.isBold) Typeface.BOLD else Typeface.NORMAL
+            )
+            val lines = item.text.lines()
+            val fm = extraPaint.fontMetrics
+            val lineH = (fm.descent - fm.ascent) * 1.18f
+            val totalH = lines.size * lineH
+            val cx = item.x * width
+            val topY = item.y * height - totalH / 2f
+            lines.forEachIndexed { idx, line ->
+                val baseY = topY + idx * lineH - fm.ascent
+                canvas.drawText(line, cx, baseY, extraPaint)
             }
         }
 

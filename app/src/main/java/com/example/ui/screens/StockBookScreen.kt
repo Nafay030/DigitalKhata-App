@@ -71,8 +71,6 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.KhataAmber
 import com.example.ui.theme.KhataGreen
 import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
@@ -185,7 +183,7 @@ fun StockBookScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Stock valuation",
-                        tint = KhataRed
+                        tint = MaterialTheme.khataColors.negative
                     )
                 }
             }
@@ -224,7 +222,7 @@ fun StockBookScreen(
                         .testTag("stock_in_report_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Stock IN Report", style = MaterialTheme.typography.labelLarge.copy(color = KhataGreen, fontWeight = FontWeight.Bold))
+                        Text("Stock IN Report", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.khataColors.positive, fontWeight = FontWeight.Bold))
                     }
                 }
                 Surface(
@@ -253,7 +251,7 @@ fun StockBookScreen(
                         .testTag("stock_out_report_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Stock OUT Report", style = MaterialTheme.typography.labelLarge.copy(color = KhataRed, fontWeight = FontWeight.Bold))
+                        Text("Stock OUT Report", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold))
                     }
                 }
             }
@@ -303,9 +301,9 @@ fun StockBookScreen(
                         }
                         val displayQty = canMake ?: item.quantity
                         val qtyColor = when {
-                            displayQty <= 0 -> KhataRed
-                            displayQty <= item.lowStockThreshold -> KhataAmber
-                            else -> KhataGreen
+                            displayQty <= 0 -> MaterialTheme.khataColors.negative
+                            displayQty <= item.lowStockThreshold -> MaterialTheme.khataColors.warning
+                            else -> MaterialTheme.khataColors.positive
                         }
                         Row(
                             modifier = Modifier
@@ -330,12 +328,12 @@ fun StockBookScreen(
                                 )
                                 Text(
                                     buildString {
-                                        if (recipe.isNotEmpty()) append("Recipe (${recipe.size}) · ")
+                                        if (recipe.isNotEmpty()) append("Assembled (${recipe.size}) · ")
                                         if (item.category.isNotBlank()) append("${item.category} · ")
                                         append(Formatters.formatDateTime(item.updatedAt))
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (recipe.isNotEmpty()) BrandOrange else MaterialTheme.khataColors.textMuted
+                                    color = if (recipe.isNotEmpty()) MaterialTheme.khataColors.brandAccent else MaterialTheme.khataColors.textMuted
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -372,7 +370,7 @@ fun StockBookScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Total Items: ${items.size}")
-                    Text("Low Stock Items: $lowCount", color = if (lowCount > 0) KhataAmber else KhataGreen)
+                    Text("Low Stock Items: $lowCount", color = if (lowCount > 0) MaterialTheme.khataColors.warning else MaterialTheme.khataColors.positive)
                     Text("Estimated Cost Value: ${Formatters.formatRs(stockValue)}", fontWeight = FontWeight.Bold)
                 }
             },
@@ -444,21 +442,21 @@ fun StockDetailScreen(
                     Text(
                         "${Formatters.formatQty(displayQty)} ${item.unit}",
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            color = if (displayQty <= item.lowStockThreshold) KhataRed else KhataGreen,
+                            color = if (displayQty <= item.lowStockThreshold) MaterialTheme.khataColors.negative else MaterialTheme.khataColors.positive,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Purchase: ${Formatters.formatRs(item.purchasePrice)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.khataColors.textSecondary)
-                    Text("Sale: ${Formatters.formatRs(item.salePrice)}", style = MaterialTheme.typography.labelMedium.copy(color = BrandOrange, fontWeight = FontWeight.SemiBold))
+                    Text("Sale: ${Formatters.formatRs(item.salePrice)}", style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.SemiBold))
                 }
             }
         }
 
         if (recipe.isNotEmpty()) {
             Text(
-                "INGREDIENTS PER 1 ${item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }.uppercase()}",
+                "ITEMS PER 1 ${item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }.uppercase()}",
                 style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.textMuted, fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.padding(horizontal = 16.dp).offset(y = (-12).dp)
             )
@@ -494,7 +492,7 @@ fun StockDetailScreen(
                                 }
                                 Text(
                                     "${Formatters.formatQty(ing.quantityRequired)} ${ingItem.unit.substringAfter("(", "").substringBefore(")").ifBlank { ingItem.unit }}",
-                                    style = MaterialTheme.typography.labelLarge.copy(color = BrandOrange, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
                                 )
                             }
                             if (idx < recipe.lastIndex) HorizontalDivider(color = MaterialTheme.khataColors.divider)
@@ -514,8 +512,8 @@ fun StockDetailScreen(
         if (movements.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Filled.Inventory2,
-                title = if (recipe.isNotEmpty()) "Tracked via ingredients" else "No stock history yet",
-                subtitle = if (recipe.isNotEmpty()) "Selling or taking this item out automatically deducts its ingredients."
+                title = if (recipe.isNotEmpty()) "Tracked via included items" else "No stock history yet",
+                subtitle = if (recipe.isNotEmpty()) "Selling or taking this item out automatically deducts its included items."
                 else "Use STOCK OUT or STOCK IN below to update inventory levels.",
                 modifier = Modifier.weight(1f)
             )
@@ -537,7 +535,7 @@ fun StockDetailScreen(
                         Text(
                             text = "${if (isIn) "+" else "-"}${Formatters.formatQty(mv.quantity)}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                color = if (isIn) KhataGreen else KhataRed,
+                                color = if (isIn) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative,
                                 fontWeight = FontWeight.Bold
                             )
                         )
@@ -561,7 +559,7 @@ fun StockDetailScreen(
         var noteText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { moveDialogType = null },
-            title = { Text(if (isIn) "Stock IN" else "Stock OUT", color = if (isIn) KhataGreen else KhataRed, fontWeight = FontWeight.Bold) },
+            title = { Text(if (isIn) "Stock IN" else "Stock OUT", color = if (isIn) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -590,7 +588,7 @@ fun StockDetailScreen(
                             moveDialogType = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (isIn) KhataGreen else KhataRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isIn) KhataGreen else KhataRed, contentColor = Color.White)
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { moveDialogType = null }) { Text("Cancel") } }

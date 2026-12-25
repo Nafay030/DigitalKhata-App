@@ -10,20 +10,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -77,9 +81,7 @@ import com.example.ui.components.KhataGreenButtonBrush
 import com.example.ui.components.KhataRedButtonBrush
 import com.example.ui.components.SelectReceivingAccountSheet
 import com.example.ui.components.SelectedReceivingAccountRow
-import com.example.ui.theme.BrandOrange
 import com.example.ui.theme.KhataGreen
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 
@@ -121,7 +123,7 @@ fun YouGaveItemsBottomSheet(
         else ownPaymentAccounts.firstOrNull { it.id == selectedAccountId } ?: ownPaymentAccounts.firstOrNull()
     }
 
-    val accentColor = if (isSupplierPurchase) KhataGreen else KhataRed
+    val accentColor = if (isSupplierPurchase) MaterialTheme.khataColors.positive else MaterialTheme.khataColors.negative
     val accentSoftBg = if (isSupplierPurchase) MaterialTheme.khataColors.greenSoft else MaterialTheme.khataColors.redSoft
     val buttonBrush = if (isSupplierPurchase) KhataGreenButtonBrush else KhataRedButtonBrush
     val defaultRateFor: (StockItemEntity) -> Double = { item ->
@@ -150,7 +152,6 @@ fun YouGaveItemsBottomSheet(
             stockItems.filter {
                 it.name.lowercase().contains(q) ||
                     it.category.lowercase().contains(q) ||
-                    it.barcode.lowercase().contains(q) ||
                     it.unit.lowercase().contains(q)
             }
         }
@@ -182,8 +183,10 @@ fun YouGaveItemsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.92f)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = 12.dp)
+                .imePadding()
+                .padding(bottom = 10.dp)
         ) {
             // Sheet header
             Row(
@@ -288,7 +291,7 @@ fun YouGaveItemsBottomSheet(
                                     onValueChange = { searchQuery = it },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = SolidColor(BrandOrange),
+                                    cursorBrush = SolidColor(MaterialTheme.khataColors.brandAccent),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -297,8 +300,8 @@ fun YouGaveItemsBottomSheet(
 
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.khataColors.peachTint,
-                        border = BorderStroke(1.dp, BrandOrange.copy(alpha = 0.55f)),
+                        color = MaterialTheme.khataColors.brandTint,
+                        border = BorderStroke(1.dp, MaterialTheme.khataColors.brandAccent.copy(alpha = 0.65f)),
                         modifier = Modifier
                             .height(48.dp)
                             .clip(RoundedCornerShape(24.dp))
@@ -309,11 +312,11 @@ fun YouGaveItemsBottomSheet(
                             modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Create item", tint = BrandOrange, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Add, contentDescription = "Create item", tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "New Item",
-                                style = MaterialTheme.typography.labelMedium.copy(color = BrandOrange, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -329,13 +332,15 @@ fun YouGaveItemsBottomSheet(
                         else "Create items once with their sale price and unit, then quick-select them every time you sell.",
                         actionLabel = "+ Add Item",
                         onAction = onCreateNewItem,
-                        modifier = Modifier.heightIn(min = 240.dp, max = 320.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 340.dp),
+                            .weight(1f),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -343,6 +348,17 @@ fun YouGaveItemsBottomSheet(
                             val qty = selectedQty[item.id] ?: 0.0
                             val rate = customRates[item.id] ?: defaultRateFor(item)
                             val active = qty > 0.0
+                            var qtyInput by remember(item.id) {
+                                mutableStateOf(if (qty > 0.0) Formatters.formatQty(qty).replace(",", "") else "")
+                            }
+
+                            // Keep inline text synced if qty changes via + / - / dialog
+                            LaunchedEffect(qty) {
+                                val parsed = qtyInput.toDoubleOrNull() ?: 0.0
+                                if (kotlin.math.abs(parsed - qty) > 0.0001) {
+                                    qtyInput = if (qty > 0.0) Formatters.formatQty(qty).replace(",", "") else ""
+                                }
+                            }
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -353,103 +369,195 @@ fun YouGaveItemsBottomSheet(
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    ItemThumbnail(name = item.name, photoPath = item.photoPath, size = 44.dp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.name,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        val recipeCount = ingredientsByParent[item.id]?.size ?: 0
-                                        val canMake = StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent)
-                                        Text(
-                                            text = buildString {
-                                                if (item.category.isNotBlank()) append("${item.category} · ")
-                                                append(item.unit)
-                                                if (recipeCount > 0 && canMake != null) {
-                                                    append(" · Recipe ($recipeCount) · Make: ${Formatters.formatQty(canMake)}")
-                                                } else {
-                                                    append(" · Stock: ${Formatters.formatQty(item.quantity)}")
-                                                }
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.khataColors.textMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ItemThumbnail(name = item.name, photoPath = item.photoPath, size = 40.dp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "${Formatters.formatRs(rate)} each",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    color = BrandOrange,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { editingRateItem = item }
-                                                    .padding(vertical = 2.dp, horizontal = 2.dp)
+                                                text = item.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                            if (active) {
-                                                Text(
-                                                    text = "  = ${Formatters.formatRs(qty * rate)}",
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        color = accentColor,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
+                                            val recipeCount = ingredientsByParent[item.id]?.size ?: 0
+                                            val canMake = StockRecipeHelper.canMakeUnits(item.id, itemsById, ingredientsByParent)
+                                            Text(
+                                                text = buildString {
+                                                    if (item.category.isNotBlank()) append("${item.category} · ")
+                                                    append(item.unit)
+                                                    if (recipeCount > 0 && canMake != null) {
+                                                        append(" · Assembled ($recipeCount) · Make: ${Formatters.formatQty(canMake)}")
+                                                    } else {
+                                                        append(" · Stock: ${Formatters.formatQty(item.quantity)}")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.khataColors.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (active) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = Formatters.formatRs(qty * rate),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    color = accentColor,
+                                                    fontWeight = FontWeight.Bold
                                                 )
-                                            }
+                                            )
                                         }
                                     }
-                                    // Quantity stepper controls
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (active) {
+
+                                    // Rate (tappable) + always-visible [ - | type qty | + ] stepper row
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.khataColors.divider),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { editingRateItem = item }
+                                        ) {
+                                            Text(
+                                                text = "${Formatters.formatRs(rate)} / ${item.unit.substringAfter("(", "").substringBefore(")").ifBlank { item.unit }}",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = MaterialTheme.khataColors.brandAccent,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
-                                                    .size(32.dp)
+                                                    .size(34.dp)
                                                     .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surface)
-                                                    .clickable {
+                                                    .background(
+                                                        if (active) MaterialTheme.colorScheme.surface
+                                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                                                    )
+                                                    .clickable(enabled = active) {
                                                         val next = (qty - 1.0).coerceAtLeast(0.0)
-                                                        if (next == 0.0) selectedQty.remove(item.id) else selectedQty[item.id] = next
-                                                    },
+                                                        if (next <= 0.0) {
+                                                            selectedQty.remove(item.id)
+                                                            qtyInput = ""
+                                                        } else {
+                                                            selectedQty[item.id] = next
+                                                            qtyInput = Formatters.formatQty(next).replace(",", "")
+                                                        }
+                                                    }
+                                                    .testTag("qty_minus_${item.id}"),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(Icons.Filled.Remove, contentDescription = "Decrease qty", tint = accentColor, modifier = Modifier.size(16.dp))
+                                                Icon(
+                                                    Icons.Filled.Remove,
+                                                    contentDescription = "Decrease qty",
+                                                    tint = if (active) accentColor else MaterialTheme.khataColors.textMuted.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                             }
-                                            Text(
-                                                text = Formatters.formatQty(qty),
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = accentColor
+
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (active) accentColor.copy(alpha = 0.7f) else MaterialTheme.khataColors.divider
                                                 ),
-                                                textAlign = TextAlign.Center,
                                                 modifier = Modifier
-                                                    .width(34.dp)
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { editingQtyItem = item }
-                                                    .padding(vertical = 4.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(if (active) accentColor else BrandOrange)
-                                                .clickable { selectedQty[item.id] = qty + 1.0 },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Filled.Add, contentDescription = "Increase qty", tint = Color.White, modifier = Modifier.size(18.dp))
+                                                    .widthIn(min = 56.dp, max = 78.dp)
+                                                    .height(36.dp)
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                                ) {
+                                                    if (qtyInput.isEmpty()) {
+                                                        Text(
+                                                            text = "0",
+                                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                                color = MaterialTheme.khataColors.textMuted,
+                                                                fontWeight = FontWeight.Medium
+                                                            ),
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                    BasicTextField(
+                                                        value = qtyInput,
+                                                        onValueChange = { raw ->
+                                                            val filtered = buildString {
+                                                                var dotSeen = false
+                                                                for (c in raw) {
+                                                                    if (c.isDigit()) append(c)
+                                                                    else if (c == '.' && !dotSeen) {
+                                                                        append(c)
+                                                                        dotSeen = true
+                                                                    }
+                                                                }
+                                                            }
+                                                            qtyInput = filtered
+                                                            val parsed = filtered.toDoubleOrNull()
+                                                            if (parsed == null || parsed <= 0.0) {
+                                                                selectedQty.remove(item.id)
+                                                            } else {
+                                                                selectedQty[item.id] = parsed
+                                                            }
+                                                        },
+                                                        singleLine = true,
+                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                        textStyle = MaterialTheme.typography.titleSmall.copy(
+                                                            color = if (active) accentColor else MaterialTheme.colorScheme.onSurface,
+                                                            fontWeight = FontWeight.Bold,
+                                                            textAlign = TextAlign.Center
+                                                        ),
+                                                        cursorBrush = SolidColor(MaterialTheme.khataColors.brandAccent),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .testTag("qty_input_${item.id}")
+                                                    )
+                                                }
+                                            }
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (active) accentColor else MaterialTheme.khataColors.brandFill)
+                                                    .clickable {
+                                                        val next = qty + 1.0
+                                                        selectedQty[item.id] = next
+                                                        qtyInput = Formatters.formatQty(next).replace(",", "")
+                                                    }
+                                                    .testTag("qty_plus_${item.id}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Add,
+                                                    contentDescription = "Increase qty",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -491,7 +599,7 @@ fun YouGaveItemsBottomSheet(
                         Checkbox(
                             checked = updateStock,
                             onCheckedChange = { updateStock = it },
-                            colors = CheckboxDefaults.colors(checkedColor = if (isSupplierPurchase) KhataGreen else BrandOrange)
+                            colors = CheckboxDefaults.colors(checkedColor = if (isSupplierPurchase) KhataGreen else MaterialTheme.khataColors.brandFill)
                         )
                         Text(
                             text = if (isSupplierPurchase) "Also add purchased items to Stock Book"
@@ -541,6 +649,8 @@ fun YouGaveItemsBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -619,7 +729,7 @@ fun YouGaveItemsBottomSheet(
                         if (v <= 0.0) selectedQty.remove(item.id) else selectedQty[item.id] = v
                         editingQtyItem = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White)
                 ) { Text("Set") }
             },
             dismissButton = { TextButton(onClick = { editingQtyItem = null }) { Text("Cancel") } }
@@ -653,7 +763,7 @@ fun YouGaveItemsBottomSheet(
                         if (v != null && v >= 0.0) customRates[item.id] = v
                         editingRateItem = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = KhataGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = KhataGreen, contentColor = Color.White)
                 ) { Text("Apply") }
             },
             dismissButton = { TextButton(onClick = { editingRateItem = null }) { Text("Cancel") } }

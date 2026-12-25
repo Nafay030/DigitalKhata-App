@@ -59,8 +59,6 @@ import com.example.ui.components.KhataGradientHeader
 import com.example.ui.components.KhataPillFab
 import com.example.ui.components.OverlapSummaryCard
 import com.example.ui.components.SearchFilterPdfRow
-import com.example.ui.theme.BrandOrange
-import com.example.ui.theme.KhataRed
 import com.example.ui.theme.khataColors
 import com.example.util.Formatters
 import com.example.util.ShareAndPdfHelper
@@ -108,12 +106,12 @@ fun ExpenseBookScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(Formatters.formatRs(monthTotal), style = MaterialTheme.typography.titleLarge.copy(color = KhataRed, fontWeight = FontWeight.Bold))
+                        Text(Formatters.formatRs(monthTotal), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold))
                         Text("${Formatters.formatMonthName()} Total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                     }
                     Box(modifier = Modifier.width(1.dp).height(34.dp).background(MaterialTheme.khataColors.divider))
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(Formatters.formatRs(todayTotal), style = MaterialTheme.typography.titleLarge.copy(color = BrandOrange, fontWeight = FontWeight.Bold))
+                        Text(Formatters.formatRs(todayTotal), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.khataColors.brandAccent, fontWeight = FontWeight.Bold))
                         Text("Today", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textSecondary)
                     }
                 }
@@ -128,7 +126,7 @@ fun ExpenseBookScreen(
                     val selected = selectedCategory == cat
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = if (selected) BrandOrange else MaterialTheme.colorScheme.surface,
+                        color = if (selected) MaterialTheme.khataColors.brandFill else MaterialTheme.colorScheme.surface,
                         border = if (selected) null else BorderStroke(1.dp, MaterialTheme.khataColors.divider),
                         modifier = Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).clickable { selectedCategory = cat }
                     ) {
@@ -186,17 +184,17 @@ fun ExpenseBookScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.khataColors.peachTint),
+                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.khataColors.brandTint),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Payments, contentDescription = null, tint = BrandOrange, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Payments, contentDescription = null, tint = MaterialTheme.khataColors.brandAccent, modifier = Modifier.size(20.dp))
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(exp.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                 Text("${exp.category} · ${exp.paymentMode} · ${Formatters.formatDateOnly(exp.timestamp)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.khataColors.textMuted)
                             }
-                            Text(Formatters.formatRs(exp.amount), style = MaterialTheme.typography.titleMedium.copy(color = KhataRed, fontWeight = FontWeight.Bold))
+                            Text(Formatters.formatRs(exp.amount), style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.khataColors.negative, fontWeight = FontWeight.Bold))
                         }
                         HorizontalDivider(color = MaterialTheme.khataColors.divider, modifier = Modifier.padding(start = 70.dp))
                     }
@@ -277,7 +275,7 @@ private fun ExpenseFormDialog(
                         val active = category == cat
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (active) BrandOrange else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (active) MaterialTheme.khataColors.brandFill else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { category = cat }
                         ) {
                             Text(cat, style = MaterialTheme.typography.labelSmall.copy(color = if (active) Color.White else MaterialTheme.khataColors.textSecondary), modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -289,7 +287,7 @@ private fun ExpenseFormDialog(
                         val active = mode == m
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (active) BrandOrange else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (active) MaterialTheme.khataColors.brandFill else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(12.dp)).clickable { mode = m }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -309,13 +307,13 @@ private fun ExpenseFormDialog(
                         onSave(expTitle.trim(), category, amt, mode, note.trim())
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandOrange)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.khataColors.brandFill, contentColor = Color.White)
             ) { Text("Save") }
         },
         dismissButton = {
             Row {
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Delete", color = KhataRed) }
+                    TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.khataColors.negative) }
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }

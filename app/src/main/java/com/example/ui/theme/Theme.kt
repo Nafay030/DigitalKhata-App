@@ -16,8 +16,11 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class KhataColors(
     val isDark: Boolean,
-    val peachTint: Color,
-    val peachSoft: Color,
+    val brandAccent: Color,
+    val brandAccentDeep: Color,
+    val brandFill: Color,
+    val brandTint: Color,
+    val brandSoft: Color,
     val redSoft: Color,
     val greenSoft: Color,
     val amberSoft: Color,
@@ -28,14 +31,20 @@ data class KhataColors(
     val subtle: Color,
     val chipBg: Color,
     val chipBorder: Color,
-    val avatarWarm: Color,
-    val avatarCool: Color
+    val avatarNeutral: Color,
+    val avatarCool: Color,
+    val positive: Color,
+    val negative: Color,
+    val warning: Color
 )
 
 private val LightKhataColors = KhataColors(
     isDark = false,
-    peachTint = BrandPeachTint,
-    peachSoft = BrandPeachSoft,
+    brandAccent = BrandPrimary,
+    brandAccentDeep = BrandPrimaryDeep,
+    brandFill = BrandPrimary,
+    brandTint = BrandTint,
+    brandSoft = BrandSoft,
     redSoft = KhataRedSoft,
     greenSoft = KhataGreenSoft,
     amberSoft = KhataAmberSoft,
@@ -46,14 +55,20 @@ private val LightKhataColors = KhataColors(
     subtle = SurfaceSubtle,
     chipBg = Color(0xFFF3F4F6),
     chipBorder = Color(0xFFE5E7EB),
-    avatarWarm = Color(0xFFF4EFEA),
-    avatarCool = Color(0xFFEAF3FB)
+    avatarNeutral = Color(0xFFEEF1F4),
+    avatarCool = Color(0xFFEAF3FB),
+    positive = KhataGreen,
+    negative = KhataRed,
+    warning = KhataAmber
 )
 
 private val DarkKhataColors = KhataColors(
     isDark = true,
-    peachTint = DarkPeachTint,
-    peachSoft = DarkPeachSoft,
+    brandAccent = BrandAccentDark,
+    brandAccentDeep = BrandAccentDeepDark,
+    brandFill = BrandFillDark,
+    brandTint = DarkBrandTint,
+    brandSoft = DarkBrandSoft,
     redSoft = DarkRedSoft,
     greenSoft = DarkGreenSoft,
     amberSoft = DarkAmberSoft,
@@ -64,8 +79,11 @@ private val DarkKhataColors = KhataColors(
     subtle = DarkSubtle,
     chipBg = Color(0xFF262932),
     chipBorder = Color(0xFF393E4A),
-    avatarWarm = DarkAvatarWarm,
-    avatarCool = DarkAvatarCool
+    avatarNeutral = DarkAvatarNeutral,
+    avatarCool = DarkAvatarCool,
+    positive = KhataGreenTextDark,
+    negative = KhataRedTextDark,
+    warning = KhataAmberTextDark
 )
 
 val LocalKhataColors = staticCompositionLocalOf { LightKhataColors }
@@ -76,10 +94,10 @@ val MaterialTheme.khataColors: KhataColors
     get() = LocalKhataColors.current
 
 private val LightColors = lightColorScheme(
-    primary = BrandOrange,
+    primary = BrandPrimary,
     onPrimary = SurfaceWhite,
-    primaryContainer = BrandPeachTint,
-    onPrimaryContainer = BrandOrangeDark,
+    primaryContainer = BrandTint,
+    onPrimaryContainer = BrandPrimaryDark,
     secondary = KhataGreen,
     onSecondary = SurfaceWhite,
     secondaryContainer = KhataGreenSoft,
@@ -101,15 +119,15 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = BrandOrangeBright,
-    onPrimary = SurfaceWhite,
-    primaryContainer = DarkPeachTint,
-    onPrimaryContainer = BrandPeachTint,
+    primary = BrandAccentDark,
+    onPrimary = Color(0xFF062619),
+    primaryContainer = DarkBrandTint,
+    onPrimaryContainer = BrandTint,
     secondary = KhataGreenBright,
     onSecondary = DarkSurface,
     secondaryContainer = DarkGreenSoft,
     onSecondaryContainer = KhataGreenBright,
-    tertiary = BrandTabAmber,
+    tertiary = KhataSlateTextDark,
     onTertiary = DarkSurface,
     error = KhataRedBright,
     onError = SurfaceWhite,
